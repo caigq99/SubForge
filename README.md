@@ -24,4 +24,6 @@ The server listens on `:8080` by default. Set `PORT` to use another port. Use
 ## License
 
 SubForge is released under the GNU Affero General Public License, version 3.0
-(AGPL-3.0). See [`LICENSE`](LICENSE) when the license task is completed.
+(AGPL-3.0). See [`LICENSE`](LICENSE) for the full license text and
+[`NOTICE.md`](NOTICE.md) for project provenance and third-party dependency
+notice maintenance.
