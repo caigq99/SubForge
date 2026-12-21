@@ -42,7 +42,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.NewHandler(version.Version),
+		Handler:           api.NewHandlerWithChecks(version.Version, nil),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
