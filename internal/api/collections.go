@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/caigq99/SubForge/internal/operator"
 	"github.com/caigq99/SubForge/internal/storage"
 )
 
@@ -165,6 +166,30 @@ func decodeCollectionRequest(w http.ResponseWriter, r *http.Request) (*collectio
 			writeAPIError(w, 400, "invalid_json", "request body must contain exactly one JSON value", "")
 		}
 		return nil, false
+	}
+	// Omitted config retains storage's {} default; explicit null is invalid.
+	if len(req.Config) > storage.MaxCollectionConfigBytes {
+		writeAPIError(w, 400, "validation_error", fmt.Sprintf("exceeds %d bytes", storage.MaxCollectionConfigBytes), "config")
+		return nil, false
+	}
+	if len(req.Config) != 0 {
+		if err := operator.Validate(req.Config); err != nil {
+			field := "config"
+			var step *operator.PipelineError
+			if errors.As(err, &step) {
+				field += fmt.Sprintf(".operators[%d]", step.Index)
+			}
+			var located *operator.FieldError
+			if errors.As(err, &located) {
+				if located.Field == "config" || strings.HasPrefix(located.Field, "config.") {
+					field = located.Field
+				} else {
+					field += "." + located.Field
+				}
+			}
+			writeAPIError(w, 400, "validation_error", err.Error(), field)
+			return nil, false
+		}
 	}
 	return req, true
 }

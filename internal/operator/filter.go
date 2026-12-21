@@ -335,7 +335,7 @@ func ensureEOF(decoder *json.Decoder) error {
 }
 
 func fieldError(path, message string) error {
-	return fmt.Errorf("%s: %s", path, message)
+	return &FieldError{Field: path, Message: message}
 }
 
 func cloneNode(n node.Node) node.Node {
@@ -347,7 +347,8 @@ func cloneNode(n node.Node) node.Node {
 		}
 	}
 	if n.TLS.ALPN != nil {
-		cloned.TLS.ALPN = append([]string(nil), n.TLS.ALPN...)
+		cloned.TLS.ALPN = make([]string, len(n.TLS.ALPN))
+		copy(cloned.TLS.ALPN, n.TLS.ALPN)
 	}
 	if n.TLS.Reality != nil {
 		reality := *n.TLS.Reality
@@ -360,7 +361,12 @@ func cloneNode(n node.Node) node.Node {
 	if n.Extensions != nil {
 		cloned.Extensions = make(map[string]json.RawMessage, len(n.Extensions))
 		for key, value := range n.Extensions {
-			cloned.Extensions[key] = append(json.RawMessage(nil), value...)
+			if value == nil {
+				cloned.Extensions[key] = nil
+				continue
+			}
+			cloned.Extensions[key] = make(json.RawMessage, len(value))
+			copy(cloned.Extensions[key], value)
 		}
 	}
 	return cloned

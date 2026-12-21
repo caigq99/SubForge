@@ -54,12 +54,12 @@ func TestCollectionCRUDPersistenceAndCascade(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO files(name,content) VALUES('file-one','nodes')`); err != nil {
 		t.Fatal(err)
 	}
-	created := doCollectionRequest(t, h, http.MethodPost, "/api/collections", fmt.Sprintf(`{"name":"mixed","config":{"mode":"all"},"sources":[{"type":"subscription","subscriptionId":%d,"options":{"tag":"first"}},{"type":"file","fileId":1},{"type":"subscription","subscriptionId":%d}]}`, sub1, sub2))
+	created := doCollectionRequest(t, h, http.MethodPost, "/api/collections", fmt.Sprintf(`{"name":"mixed","config":{"operators":[]},"sources":[{"type":"subscription","subscriptionId":%d,"options":{"tag":"first"}},{"type":"file","fileId":1},{"type":"subscription","subscriptionId":%d}]}`, sub1, sub2))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s", created.Code, created.Body)
 	}
 	c := decodeCollection(t, created)
-	if c.CreatedAt != c.UpdatedAt || string(c.Config) != `{"mode":"all"}` || len(c.Sources) != 3 {
+	if c.CreatedAt != c.UpdatedAt || string(c.Config) != `{"operators":[]}` || len(c.Sources) != 3 {
 		t.Fatalf("created=%+v config=%s", c, c.Config)
 	}
 	for i, source := range c.Sources {
@@ -78,12 +78,12 @@ func TestCollectionCRUDPersistenceAndCascade(t *testing.T) {
 	if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &listed) != nil || len(listed) != 1 || listed[0].ID != c.ID {
 		t.Fatalf("list=%d %s", list.Code, list.Body)
 	}
-	updated := doCollectionRequest(t, h, http.MethodPut, fmt.Sprintf("/api/collections/%d", c.ID), fmt.Sprintf(`{"name":"mixed","config":{"mode":"updated"},"sources":[{"type":"subscription","subscriptionId":%d},{"type":"subscription","subscriptionId":%d,"options":{"new":true}}]}`, sub2, sub1))
+	updated := doCollectionRequest(t, h, http.MethodPut, fmt.Sprintf("/api/collections/%d", c.ID), fmt.Sprintf(`{"name":"mixed","config":{"operators":[{"type":"sort","version":1}]},"sources":[{"type":"subscription","subscriptionId":%d},{"type":"subscription","subscriptionId":%d,"options":{"new":true}}]}`, sub2, sub1))
 	if updated.Code != 200 {
 		t.Fatalf("update=%d %s", updated.Code, updated.Body)
 	}
 	u := decodeCollection(t, updated)
-	if u.UpdatedAt <= c.UpdatedAt || len(u.Sources) != 2 || u.Sources[0].Position != 0 || *u.Sources[0].SubscriptionID != sub2 || *u.Sources[1].SubscriptionID != sub1 || string(u.Sources[1].Options) != `{"new":true}` || string(u.Config) != `{"mode":"updated"}` {
+	if u.UpdatedAt <= c.UpdatedAt || len(u.Sources) != 2 || u.Sources[0].Position != 0 || *u.Sources[0].SubscriptionID != sub2 || *u.Sources[1].SubscriptionID != sub1 || string(u.Sources[1].Options) != `{"new":true}` || string(u.Config) != `{"operators":[{"type":"sort","version":1}]}` {
 		t.Fatalf("updated=%+v", u)
 	}
 	closeDB()
@@ -127,7 +127,7 @@ func TestCollectionTransactionsAndValidation(t *testing.T) {
 		t.Fatal(base.Code, base.Body)
 	}
 	original := decodeCollection(t, base)
-	badUpdate := doCollectionRequest(t, h, http.MethodPut, fmt.Sprintf("/api/collections/%d", original.ID), fmt.Sprintf(`{"name":"base","config":{"changed":true},"sources":[{"type":"subscription","subscriptionId":%d},{"type":"subscription","subscriptionId":99999}]}`, sub2))
+	badUpdate := doCollectionRequest(t, h, http.MethodPut, fmt.Sprintf("/api/collections/%d", original.ID), fmt.Sprintf(`{"name":"base","config":{"operators":[{"type":"dedupe","version":1}]},"sources":[{"type":"subscription","subscriptionId":%d},{"type":"subscription","subscriptionId":99999}]}`, sub2))
 	assertCollectionError(t, badUpdate, 400, "validation_error", "sources[1]")
 	still := decodeCollection(t, doCollectionRequest(t, h, http.MethodGet, fmt.Sprintf("/api/collections/%d", original.ID), ""))
 	if string(still.Config) != "{}" || len(still.Sources) != 1 || *still.Sources[0].SubscriptionID != sub1 {

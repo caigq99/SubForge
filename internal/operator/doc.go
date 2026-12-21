@@ -8,9 +8,49 @@
 // deeply copied; filter performs a deep copy of Node's maps, slices, raw JSON
 // values, and pointers.
 //
-// Apply preserves the relative order of nodes. An empty input produces a
+// Except for sort, Apply preserves the relative order of retained nodes. An empty input produces a
 // non-nil empty slice. Parameter errors include a field path (for example,
 // params.rules[1].match) and must not expose node credentials.
+//
+// Collection config uses the following shape:
+//
+//	{"operators":[{"type":"sort","version":1,"params":{}}]}
+//
+// Config must be a JSON object (nil, empty bytes, null and other JSON types are
+// errors). Only "operators" is accepted at the top level. Future collection
+// settings must explicitly extend this allowlist and its validation contract;
+// arbitrary metadata is not silently accepted. Omitted operators or [] is a
+// pass-through. There may be at most MaxPipelineOperators (32) steps. Each step
+// is an object with required string type and positive integer version; unknown
+// fields are rejected. Omitted params is exactly equivalent to {}. Explicit
+// params must be an object, never null. Filter still requires rules and rename
+// still requires template/replace parameters; omission does not bypass them.
+//
+// The closed type/version registry contains filter, rename, dedupe and sort v1.
+// Unknown types (including script) and unsupported versions fail with a field
+// path and sorted support list. There is no script/expression evaluator or
+// dynamic registration entry point. Run validates all structure and registry
+// references first, then calls Apply sequentially, feeding each output into the
+// next step. Parameter semantics are checked during Apply; earlier pure steps
+// may have run when a later parameter fails. No partial output is returned.
+// Neither nodes nor config bytes are mutated, and pass-through deep-copies too.
+// Empty input returns a non-nil empty slice with valid parameters.
+//
+// Validate also checks parameter semantics by independently calling Apply with
+// empty nodes. All four operators decode params first, including rename before
+// its empty-input return. This preserves their existing behavior and catches
+// malformed templates/regexes, fields and modes. It cannot detect node-dependent
+// errors such as invalid dedupe nodes or empty/long/control-containing rename
+// results (including collisions); Run must check those on actual input.
+// PipelineError messages contain only step index and registered type, never
+// parameter contents; Unwrap retains the original FieldError and details.
+//
+// Collection POST/PUT call Validate in the API layer before storage writes.
+// Storage remains JSON-shape/size-only and does not import operator; direct
+// storage callers must validate pipeline semantics themselves. No dependency
+// cycle or global validation hook is introduced. Later snapshot/preview callers
+// can pass expand.Result.Nodes and the same collection.Config directly to Run;
+// source reports remain separate. No expand+pipeline route is provided here.
 //
 // Filter version 1 uses this JSON parameter shape:
 //

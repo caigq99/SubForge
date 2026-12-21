@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	// Collection config is shape-checked only. Operator semantics belong to the
-	// later pipeline task and are intentionally not validated here.
+	// Collection config is shape/size-checked here. API writes additionally
+	// validate operator pipeline semantics before calling storage; direct storage
+	// callers must do the same. Storage intentionally does not import operator.
 	MaxCollectionConfigBytes  = 256 << 10
 	MaxCollectionSources      = 256
 	MaxCollectionOptionsBytes = 64 << 10
