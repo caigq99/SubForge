@@ -17,7 +17,7 @@
 5. [x] **健康检查** — 目标：提供 liveness/readiness 检查。验收：服务状态与数据库不可用状态能区分。测试：`go test ./... -run TestHealth`。
 6. [x] **SQLite** — 目标：接入 modernc SQLite 并设置 WAL、外键和 busy timeout。验收：新连接读取 PRAGMA 值正确。测试：`go test ./... -run TestSQLitePragmas`。
 7. [x] **迁移** — 目标：实现带版本记录、可重复执行的迁移器。验收：空库升级成功，重复运行无破坏。测试：`go test ./... -run TestMigrations`。
-8. [ ] **表结构** — 目标：创建设计中的实体表及约束。验收：外键、唯一性和必要索引生效。测试：迁移集成测试及 `PRAGMA foreign_key_check`。
+8. [x] **表结构** — 目标：创建设计中的实体表及约束。验收：外键、唯一性和必要索引生效。测试：迁移集成测试及 `PRAGMA foreign_key_check`。
 9. [ ] **节点模型** — 目标：实现规范化 Node 及来源追踪/扩展字段。验收：模型可稳定 JSON 往返且秘密字段有脱敏视图。测试：`go test ./... -run TestNode`。
 10. [ ] **规范化测试** — 目标：覆盖协议字段、默认值和无效值规则。验收：每个支持协议有有效/无效用例。测试：表驱动单元测试及属性测试。
 11. [ ] **URI 解析接口** — 目标：定义单 URI 与批量解析契约。验收：错误包含条目索引，不泄漏凭据。测试：`go test ./... -run TestParseURIContract`。

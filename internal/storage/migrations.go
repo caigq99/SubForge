@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"sort"
@@ -17,9 +18,11 @@ type Migration struct {
 	SQL     string
 }
 
-// DefaultMigrations is the application migration list. Entity tables belong to
-// a later task and must not be added here as part of the migration framework.
-var DefaultMigrations = []Migration{}
+//go:embed schema_v1.sql
+var schemaV1SQL string
+
+// DefaultMigrations contains the application schema migrations.
+var DefaultMigrations = []Migration{{Version: 1, Name: "entity_tables", SQL: schemaV1SQL}}
 
 var migrationMu sync.Mutex
 
