@@ -57,6 +57,10 @@ func run() int {
 		}
 	}()
 
+	if err := storage.Migrate(context.Background(), db, storage.DefaultMigrations); err != nil {
+		slog.Error("database migration failed", "error", err)
+		return 1
+	}
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: api.NewHandlerWithChecks(version.Version, map[string]api.ReadinessCheck{
