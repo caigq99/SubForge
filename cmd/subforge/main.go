@@ -13,6 +13,7 @@ import (
 
 	"github.com/caigq99/SubForge/internal/api"
 	"github.com/caigq99/SubForge/internal/config"
+	"github.com/caigq99/SubForge/internal/logging"
 	"github.com/caigq99/SubForge/internal/version"
 )
 
@@ -24,11 +25,20 @@ func main() {
 		return
 	}
 
+	logger, _ := logging.New("info", os.Stderr)
+	slog.SetDefault(logger)
+
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
+	logger, err = logging.New(cfg.LogLevel, os.Stderr)
+	if err != nil {
+		slog.Error("invalid log level", "error", err)
+		os.Exit(1)
+	}
+	slog.SetDefault(logger)
 
 	server := &http.Server{
 		Addr:              cfg.ListenAddr,
