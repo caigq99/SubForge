@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -162,6 +163,153 @@ func (n Node) Validate() error {
 	}
 	if !n.Protocol.IsSupported() {
 		return fmt.Errorf("protocol: unsupported protocol")
+	}
+	if err := n.validateProtocol(); err != nil {
+		return err
+	}
+	return nil
+}
+
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Normalize returns a deterministic normalized copy. SOCKS5 and HTTP have no
+// transport or TLS semantics in this model, so those fields are cleared.
+func (n Node) Normalize() (Node, error) {
+	n.Name = strings.TrimSpace(n.Name)
+	n.Protocol = Protocol(strings.ToLower(strings.TrimSpace(string(n.Protocol))))
+	n.Server = strings.ToLower(strings.TrimSpace(n.Server))
+	if n.Protocol == ProtocolSOCKS5 || n.Protocol == ProtocolHTTP {
+		n.Transport = Transport{}
+		n.TLS = TLS{}
+	} else {
+		n.Transport.Type = strings.ToLower(strings.TrimSpace(n.Transport.Type))
+		if n.Transport.Type == "" {
+			n.Transport.Type = "tcp"
+		}
+		n.Transport.Path = strings.TrimSpace(n.Transport.Path)
+		if n.Transport.Type == "ws" && n.Transport.Path == "" {
+			n.Transport.Path = "/"
+		}
+		n.Transport.Host = strings.TrimSpace(n.Transport.Host)
+		n.Transport.ServiceName = strings.TrimSpace(n.Transport.ServiceName)
+		if n.Transport.Headers != nil {
+			headers := make(map[string]string, len(n.Transport.Headers))
+			for k, v := range n.Transport.Headers {
+				key := httpCanonicalHeaderKey(strings.TrimSpace(k))
+				if key != "" {
+					headers[key] = strings.TrimSpace(v)
+				}
+			}
+			n.Transport.Headers = headers
+		}
+		n.TLS.ServerName = strings.TrimSpace(n.TLS.ServerName)
+		n.TLS.Fingerprint = strings.ToLower(strings.TrimSpace(n.TLS.Fingerprint))
+		alpn := make([]string, 0, len(n.TLS.ALPN))
+		seen := make(map[string]bool, len(n.TLS.ALPN))
+		for _, item := range n.TLS.ALPN {
+			item = strings.TrimSpace(item)
+			if item != "" && !seen[item] {
+				seen[item] = true
+				alpn = append(alpn, item)
+			}
+		}
+		n.TLS.ALPN = alpn
+		if n.TLS.Reality != nil || n.TLS.ServerName != "" {
+			n.TLS.Enabled = true
+		} else if n.Protocol == ProtocolTrojan || n.Protocol == ProtocolHysteria2 || n.Protocol == ProtocolTUIC {
+			n.TLS.Enabled = true
+		}
+	}
+	n.Auth.UUID = strings.ToLower(strings.TrimSpace(n.Auth.UUID))
+	n.Auth.Password = strings.TrimSpace(n.Auth.Password)
+	n.Auth.Username = strings.TrimSpace(n.Auth.Username)
+	n.Auth.Cipher = strings.ToLower(strings.TrimSpace(n.Auth.Cipher))
+	n.Auth.Flow = strings.ToLower(strings.TrimSpace(n.Auth.Flow))
+	n.ProtocolOptions.Obfs = strings.ToLower(strings.TrimSpace(n.ProtocolOptions.Obfs))
+	n.ProtocolOptions.CongestionControl = strings.ToLower(strings.TrimSpace(n.ProtocolOptions.CongestionControl))
+	if err := n.Validate(); err != nil {
+		return Node{}, err
+	}
+	return n, nil
+}
+
+func httpCanonicalHeaderKey(key string) string {
+	parts := strings.Split(strings.ToLower(key), "-")
+	for i := range parts {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+		}
+	}
+	return strings.Join(parts, "-")
+}
+
+func (n Node) validateProtocol() error {
+	bad := func(field string) error { return fmt.Errorf("%s.%s: invalid or required", n.Protocol, field) }
+	if n.TLS.Reality != nil && n.Protocol != ProtocolVLESS {
+		return bad("tls.reality")
+	}
+	switch n.Protocol {
+	case ProtocolSS:
+		if n.Auth.Cipher == "" {
+			return bad("auth.cipher")
+		}
+		if n.Auth.Password == "" {
+			return bad("auth.password")
+		}
+	case ProtocolVMess, ProtocolVLESS:
+		if !uuidPattern.MatchString(n.Auth.UUID) {
+			return bad("auth.uuid")
+		}
+		if n.Protocol == ProtocolVMess && n.Auth.AlterID < 0 {
+			return bad("auth.alterId")
+		}
+		if n.Protocol == ProtocolVLESS && n.Auth.Flow != "" && n.Auth.Flow != "xtls-rprx-vision" {
+			return bad("auth.flow")
+		}
+	case ProtocolTrojan, ProtocolHysteria2:
+		if n.Auth.Password == "" {
+			return bad("auth.password")
+		}
+		if n.Protocol == ProtocolHysteria2 && n.ProtocolOptions.Obfs != "" {
+			if n.ProtocolOptions.Obfs != "salamander" {
+				return bad("protocolOptions.obfs")
+			}
+			if n.ProtocolOptions.ObfsPassword == "" {
+				return bad("protocolOptions.obfsPassword")
+			}
+		}
+	case ProtocolTUIC:
+		if !uuidPattern.MatchString(n.Auth.UUID) {
+			return bad("auth.uuid")
+		}
+		if n.Auth.Password == "" {
+			return bad("auth.password")
+		}
+		if v := n.ProtocolOptions.CongestionControl; v != "" && v != "bbr" && v != "cubic" && v != "new_reno" {
+			return bad("protocolOptions.congestionControl")
+		}
+	case ProtocolSOCKS5, ProtocolHTTP:
+		if n.Auth.Password != "" && n.Auth.Username == "" {
+			return bad("auth.username")
+		}
+	}
+	if n.Protocol != ProtocolSOCKS5 && n.Protocol != ProtocolHTTP {
+		if n.Transport.Type != "" {
+			switch n.Transport.Type {
+			case "tcp", "ws", "grpc", "h2", "httpupgrade":
+			default:
+				return bad("transport.type")
+			}
+		}
+		if n.Transport.Type == "grpc" && n.Transport.ServiceName == "" {
+			return bad("transport.serviceName")
+		}
+	}
+	if n.TLS.Reality != nil && n.TLS.Reality.PublicKey == "" {
+		return bad("tls.reality.publicKey")
+	}
+	if !n.TLS.Enabled && (n.TLS.Insecure || n.TLS.ServerName != "") {
+		return bad("tls")
 	}
 	return nil
 }

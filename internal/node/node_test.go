@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/quick"
 )
 
 func TestNodeJSONRoundTripProtocols(t *testing.T) {
@@ -42,7 +43,7 @@ func TestNodeJSONRoundTripProtocols(t *testing.T) {
 }
 
 func TestNodeValidate(t *testing.T) {
-	valid := Node{Name: "valid", Protocol: ProtocolSS, Server: "example.invalid", Port: 1, Auth: Auth{Password: "secret-password", UUID: "secret-uuid"}}
+	valid := Node{Name: "valid", Protocol: ProtocolSS, Server: "example.invalid", Port: 1, Auth: Auth{Cipher: "aes-128-gcm", Password: "secret-password", UUID: "secret-uuid"}}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid node: %v", err)
 	}
@@ -132,5 +133,149 @@ func TestNodeUnknownTopLevelFieldsGoToExtensions(t *testing.T) {
 	}
 	if string(extensions["future"]) != `{"flag":true}` || string(extensions["opaque"]) != `"keep-me"` {
 		t.Fatalf("extensions changed: %s", object["extensions"])
+	}
+}
+
+func protocolFixture(p Protocol) Node {
+	n := Node{Name: " fixture ", Protocol: p, Server: " EXAMPLE.INVALID ", Port: 443}
+	switch p {
+	case ProtocolSS:
+		n.Auth.Cipher, n.Auth.Password = "aes-128-gcm", "fictional-password"
+	case ProtocolVMess:
+		n.Auth.UUID = "123e4567-e89b-12d3-a456-426614174000"
+	case ProtocolVLESS:
+		n.Auth.UUID = "123e4567-e89b-12d3-a456-426614174000"
+		n.TLS.Reality = &Reality{PublicKey: "fictional-public-key"}
+	case ProtocolTrojan, ProtocolHysteria2:
+		n.Auth.Password = "fictional-password"
+	case ProtocolTUIC:
+		n.Auth.UUID, n.Auth.Password = "123e4567-e89b-12d3-a456-426614174000", "fictional-password"
+	}
+	return n
+}
+
+func TestNodeNormalize(t *testing.T) {
+	protocols := []Protocol{ProtocolSS, ProtocolVMess, ProtocolVLESS, ProtocolTrojan, ProtocolHysteria2, ProtocolTUIC, ProtocolSOCKS5, ProtocolHTTP}
+	for _, protocol := range protocols {
+		t.Run(string(protocol), func(t *testing.T) {
+			n := protocolFixture(protocol)
+			n.Protocol = Protocol(" " + strings.ToUpper(string(protocol)) + " ")
+			n.Transport = Transport{Type: " WS ", Headers: map[string]string{"hOsT": " cdn.invalid "}}
+			n.TLS = TLS{ALPN: []string{" h2 ", "", "h2", "http/1.1"}}
+			if protocol == ProtocolVLESS {
+				n.TLS.Reality = &Reality{PublicKey: "fictional-public-key"}
+			}
+			got, err := n.Normalize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Protocol != protocol || got.Server != "example.invalid" || got.Name != "fixture" {
+				t.Fatalf("not normalized: %#v", got)
+			}
+			if protocol == ProtocolSOCKS5 || protocol == ProtocolHTTP {
+				if !reflect.DeepEqual(got.Transport, Transport{}) || !reflect.DeepEqual(got.TLS, TLS{}) {
+					t.Fatal("non-proxy protocol retained transport/TLS")
+				}
+			} else {
+				if got.Transport.Type != "ws" || got.Transport.Path != "/" || got.Transport.Headers["Host"] != "cdn.invalid" {
+					t.Fatalf("transport defaults: %#v", got.Transport)
+				}
+				wantTLS := protocol == ProtocolTrojan || protocol == ProtocolHysteria2 || protocol == ProtocolTUIC || protocol == ProtocolVLESS
+				if got.TLS.Enabled != wantTLS {
+					t.Fatalf("TLS enabled=%v want %v", got.TLS.Enabled, wantTLS)
+				}
+				if !reflect.DeepEqual(got.TLS.ALPN, []string{"h2", "http/1.1"}) {
+					t.Fatalf("ALPN: %#v", got.TLS.ALPN)
+				}
+			}
+			again, err := got.Normalize()
+			if err != nil || !reflect.DeepEqual(got, again) {
+				t.Fatalf("not idempotent: %v", err)
+			}
+			if n.Name != " fixture " {
+				t.Fatal("Normalize modified original")
+			}
+		})
+	}
+}
+
+func TestNodeValidateProtocol(t *testing.T) {
+	tests := []struct {
+		p       Protocol
+		invalid []func(*Node)
+	}{
+		{ProtocolSS, []func(*Node){func(n *Node) { n.Auth.Cipher = "" }, func(n *Node) { n.Auth.Password = "" }}},
+		{ProtocolVMess, []func(*Node){func(n *Node) { n.Auth.UUID = "bad-secret-uuid" }, func(n *Node) { n.Auth.AlterID = -1 }}},
+		{ProtocolVLESS, []func(*Node){func(n *Node) { n.Auth.UUID = "bad-secret-uuid" }, func(n *Node) { n.Auth.Flow = "unknown-flow" }}},
+		{ProtocolTrojan, []func(*Node){func(n *Node) { n.Auth.Password = "" }, func(n *Node) { n.Transport.Type = "bogus" }}},
+		{ProtocolHysteria2, []func(*Node){func(n *Node) { n.Auth.Password = "" }, func(n *Node) { n.ProtocolOptions.Obfs = "unknown" }}},
+		{ProtocolTUIC, []func(*Node){func(n *Node) { n.Auth.UUID = "bad-secret-uuid" }, func(n *Node) { n.ProtocolOptions.CongestionControl = "unknown" }}},
+		{ProtocolSOCKS5, []func(*Node){func(n *Node) { n.Auth.Password = "fictional-password" }, func(n *Node) { n.Name = " " }}},
+		{ProtocolHTTP, []func(*Node){func(n *Node) { n.Auth.Password = "fictional-password" }, func(n *Node) { n.Port = 0 }}},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.p), func(t *testing.T) {
+			n, err := protocolFixture(tt.p).Normalize()
+			if err != nil {
+				t.Fatalf("valid fixture: %v", err)
+			}
+			if err := n.Validate(); err != nil {
+				t.Fatalf("normalized fixture failed validation: %v", err)
+			}
+			for i, mutate := range tt.invalid {
+				bad := n
+				mutate(&bad)
+				err := bad.Validate()
+				if err == nil {
+					t.Fatalf("invalid case %d passed", i)
+				}
+				for _, secret := range []string{"fictional-password", "123e4567", "bad-secret-uuid"} {
+					if strings.Contains(err.Error(), secret) {
+						t.Fatalf("error leaked secret: %v", err)
+					}
+				}
+			}
+		})
+	}
+
+	invalid := []Node{
+		{Name: "x", Protocol: ProtocolVLESS, Server: "x", Port: 1, Auth: Auth{UUID: "123e4567-e89b-12d3-a456-426614174000"}, TLS: TLS{Reality: &Reality{}}},
+		{Name: "x", Protocol: ProtocolHysteria2, Server: "x", Port: 1, Auth: Auth{Password: "fictional-password"}, ProtocolOptions: ProtocolOptions{Obfs: "salamander"}},
+		{Name: "x", Protocol: ProtocolVMess, Server: "x", Port: 1, Auth: Auth{UUID: "123e4567-e89b-12d3-a456-426614174000"}, TLS: TLS{Reality: &Reality{PublicKey: "fictional-key"}}},
+	}
+	for _, n := range invalid {
+		if err := n.Validate(); err == nil {
+			t.Fatal("expected reality/obfs validation failure")
+		} else if strings.Contains(err.Error(), "fictional-password") || strings.Contains(err.Error(), "fictional-key") {
+			t.Fatalf("secret leaked: %v", err)
+		}
+	}
+}
+
+func TestNodeNormalizeQuick(t *testing.T) {
+	err := quick.Check(func(seed uint64) bool {
+		protocols := []Protocol{ProtocolSS, ProtocolVMess, ProtocolVLESS, ProtocolTrojan, ProtocolHysteria2, ProtocolTUIC, ProtocolSOCKS5, ProtocolHTTP}
+		n := protocolFixture(protocols[seed%uint64(len(protocols))])
+		first, err := n.Normalize()
+		if err != nil {
+			return false
+		}
+		second, err := first.Normalize()
+		if err != nil || !reflect.DeepEqual(first, second) {
+			return false
+		}
+		n.Port = 0
+		switch n.Protocol {
+		case ProtocolSS:
+			n.Auth.Password = ""
+		case ProtocolVMess, ProtocolVLESS, ProtocolTUIC:
+			n.Auth.UUID = ""
+		case ProtocolTrojan, ProtocolHysteria2:
+			n.Auth.Password = ""
+		}
+		return n.Validate() != nil
+	}, &quick.Config{MaxCount: 100})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
