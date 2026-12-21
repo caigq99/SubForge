@@ -8,21 +8,27 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/caigq99/SubForge/internal/api"
 	"github.com/caigq99/SubForge/internal/config"
 	"github.com/caigq99/SubForge/internal/logging"
+	"github.com/caigq99/SubForge/internal/storage"
 	"github.com/caigq99/SubForge/internal/version"
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	showVersion := flag.Bool("version", false, "print the application version")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version.Version)
-		return
+		return 0
 	}
 
 	logger, _ := logging.New("info", os.Stderr)
@@ -31,18 +37,31 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("invalid configuration", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	logger, err = logging.New(cfg.LogLevel, os.Stderr)
 	if err != nil {
 		slog.Error("invalid log level", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	slog.SetDefault(logger)
 
+	db, err := storage.Open(filepath.Join(cfg.DataDir, "subforge.db"))
+	if err != nil {
+		slog.Error("database initialization failed", "error", err)
+		return 1
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			slog.Error("database close failed", "error", err)
+		}
+	}()
+
 	server := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           api.NewHandlerWithChecks(version.Version, nil),
+		Addr: cfg.ListenAddr,
+		Handler: api.NewHandlerWithChecks(version.Version, map[string]api.ReadinessCheck{
+			"database": func(ctx context.Context) error { return storage.Ping(ctx, db) },
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -62,6 +81,7 @@ func main() {
 	slog.Info("SubForge HTTP server listening", "addr", server.Addr, "version", version.Version)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("HTTP server failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
