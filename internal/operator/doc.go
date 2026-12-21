@@ -48,4 +48,22 @@
 // generated name before trimming. Empty/control-containing results fail at
 // nodes[index].name. Duplicate names gain " 2", " 3", etc.; future natural
 // names are reserved so generated suffixes do not claim them.
+//
+// Dedupe version 1 accepts {"mode":"connection"|"name"|"connectionAndName",
+// "keep":"first"|"last"}; both are optional and default to connection/first.
+// Params may be omitted (nil) or an object: {} uses defaults; explicit null and
+// empty raw JSON are rejected like filter and rename parameters. Every node is normalized
+// and validated before comparison; invalid nodes fail at nodes[index] without
+// exposing values. Connection equality covers normalized protocol, server,
+// port, all Auth, Transport, TLS, and ProtocolOptions fields. Name is trimmed
+// and compared exactly (case-sensitive) in name mode and additionally in
+// connectionAndName mode. keep=last replaces the node in its first occurrence's
+// output position. Normalize lowercases server, UUID, cipher, flow, and selected
+// option fields; comparison also ignores one trailing server dot. Header key
+// casing is canonicalized, while ALPN order remains significant after Normalize
+// removes blanks/duplicates. UDP nil, false, and true remain distinct. ID,
+// Source, and Extensions never affect equality. Extensions are excluded because
+// unknown extension data may affect connection behavior and cannot be safely
+// interpreted as proof of equivalence. Protocol-specific Normalize rules apply
+// before keys are built.
 package operator
