@@ -66,4 +66,15 @@
 // unknown extension data may affect connection behavior and cannot be safely
 // interpreted as proof of equivalence. Protocol-specific Normalize rules apply
 // before keys are built.
+// Sort version 1 accepts {"keys":[{"field":"name"|"protocol"|"server"|
+// "port"|"sourceName"|"sourceType"|"sourceIndex", "order":"asc"|"desc"}]}
+// keys is limited to 1-8 unique fields; order defaults to asc. Omitted params
+// or {} defaults to name asc. An empty keys array and unknown fields are errors.
+// Sorting is stable and deep-copies nodes. Strings compare case-sensitively by
+// UTF-8 byte lexicographic order, with no locale, pinyin, or natural-number
+// sorting. port and sourceIndex compare numerically. Missing sourceIndex is -1,
+// so it is first in asc and last in desc. desc reverses only its key comparison;
+// equal-key nodes retain input order. Thus identical sort keys are intentionally
+// input-order dependent, while all non-equal key tuples have a deterministic
+// total order without random or time-based behavior.
 package operator
