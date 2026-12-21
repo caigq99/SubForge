@@ -1,2 +1,39 @@
 // Package operator provides structured, non-script node transformations.
+//
+// Every operator has a stable Type() string and Version() int. Operator
+// parameters are passed as json.RawMessage and decoded strictly by the
+// operator, so unknown fields are rejected. Apply methods do not mutate their
+// input: they return a new slice and value-copied nodes. Operators that return
+// nodes with reference-valued members must document whether those members are
+// deeply copied; filter performs a deep copy of Node's maps, slices, raw JSON
+// values, and pointers.
+//
+// Apply preserves the relative order of nodes. An empty input produces a
+// non-nil empty slice. Parameter errors include a field path (for example,
+// params.rules[1].match) and must not expose node credentials.
+//
+// Filter version 1 uses this JSON parameter shape:
+//
+//	{
+//	  "logic": "all" | "any", // optional, defaults to "all"
+//	  "rules": [{
+//	    "field": "name" | "protocol" | "server" | "sourceName" | "sourceType",
+//	    "match": "contains" | "prefix" | "suffix" | "equals" | "regex",
+//	    "value": "non-empty string",
+//	    "caseSensitive": true | false, // optional, defaults to false
+//	    "invert": true | false // optional, defaults to false
+//	  }]
+//	}
+//
+// Filter requires 1 to 64 rules. Values are limited to 512 Unicode characters
+// and reject ASCII control characters (U+0000 through U+001F and U+007F).
+// A node is retained when all rules match, or when any rule matches according
+// to logic; invert negates an individual rule. Literal match modes never treat
+// value as a regular expression. sourceName and sourceType read node.Source.
+//
+// Regex values use Go's RE2 engine: matching is linear-time and does not
+// support JavaScript-style lookahead or backreferences. When caseSensitive is
+// false, filter prepends the global (?i) flag to the user's expression without
+// rewriting its other flag groups. Invalid expressions are reported at the
+// corresponding params.rules[index].value path.
 package operator
