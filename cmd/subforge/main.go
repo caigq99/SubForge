@@ -63,9 +63,9 @@ func run() int {
 	}
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
-		Handler: api.NewHandlerWithChecks(version.Version, map[string]api.ReadinessCheck{
+		Handler: api.NewHandlerWithDeps(version.Version, map[string]api.ReadinessCheck{
 			"database": func(ctx context.Context) error { return storage.Ping(ctx, db) },
-		}),
+		}, db),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

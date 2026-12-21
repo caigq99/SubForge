@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,11 @@ func NewHandler(version string) http.Handler {
 
 // NewHandlerWithChecks returns the HTTP handler with the supplied readiness checks.
 func NewHandlerWithChecks(version string, checks map[string]ReadinessCheck) http.Handler {
+	return NewHandlerWithDeps(version, checks, nil)
+}
+
+// NewHandlerWithDeps builds the application handler with its storage dependency.
+func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sql.DB) http.Handler {
 	checkNames := make([]string, 0, len(checks))
 	checkers := make(map[string]ReadinessCheck, len(checks))
 	for name, check := range checks {
@@ -33,6 +39,8 @@ func NewHandlerWithChecks(version string, checks map[string]ReadinessCheck) http
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", readinessHandler(checkers, checkNames))
+	mux.Handle("/api/subscriptions", subscriptionRoutes(db))
+	mux.Handle("/api/subscriptions/", subscriptionRoutes(db))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
