@@ -36,4 +36,16 @@
 // false, filter prepends the global (?i) flag to the user's expression without
 // rewriting its other flag groups. Invalid expressions are reported at the
 // corresponding params.rules[index].value path.
+//
+// Rename version 1 uses mode (default "template"), template, pattern,
+// replacement, caseSensitive (default false), prefix, suffix, and trim
+// (default true). Template placeholders are {name}, {index} (1-based),
+// {index0}, {protocol}, {server}, {port}, {sourceName}, and {sourceType};
+// {{ and }} emit literal braces. Templates are limited to 256 runes, RE2
+// patterns to 512, and final names to 256. Replacement references follow
+// Go regexp.Expand ($1 and ${name}); JavaScript $&, $`, and $' are not special
+// and remain literal text (Go ExpandString semantics). Prefix/suffix wrap the
+// generated name before trimming. Empty/control-containing results fail at
+// nodes[index].name. Duplicate names gain " 2", " 3", etc.; future natural
+// names are reserved so generated suffixes do not claim them.
 package operator
