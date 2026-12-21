@@ -41,6 +41,8 @@ func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sq
 	mux.HandleFunc("/readyz", readinessHandler(checkers, checkNames))
 	mux.Handle("/api/subscriptions", subscriptionRoutes(db))
 	mux.Handle("/api/subscriptions/", subscriptionRoutes(db))
+	mux.Handle("/api/collections", collectionRoutes(db))
+	mux.Handle("/api/collections/", collectionRoutes(db))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

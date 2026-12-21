@@ -20,8 +20,8 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("subscription not found")
-	ErrConflict = errors.New("subscription name conflict")
+	ErrNotFound = errors.New("resource not found")
+	ErrConflict = errors.New("resource name conflict")
 )
 
 type ValidationError struct{ Field, Message string }
@@ -41,17 +41,9 @@ type Subscription struct {
 }
 
 func ValidateSubscription(s *Subscription) error {
-	s.Name = strings.TrimSpace(s.Name)
-	if s.Name == "" {
-		return &ValidationError{"name", "must not be empty"}
-	}
-	if len([]rune(s.Name)) > MaxSubscriptionNameRunes {
-		return &ValidationError{"name", "exceeds 128 characters"}
-	}
-	for _, r := range s.Name {
-		if unicode.IsControl(r) {
-			return &ValidationError{"name", "contains a control character"}
-		}
+	var err error
+	if s.Name, err = validateName(s.Name); err != nil {
+		return err
 	}
 	if s.SourceType != "remote" && s.SourceType != "text" {
 		return &ValidationError{"sourceType", "must be remote or text"}
@@ -103,7 +95,7 @@ func CreateSubscription(ctx context.Context, db *sql.DB, s Subscription) (Subscr
 	if len(s.ParseOptions) == 0 {
 		s.ParseOptions = json.RawMessage(`{}`)
 	}
-	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	now := nextUpdatedAt("")
 	s.CreatedAt, s.UpdatedAt = now, now
 	result, err := db.ExecContext(ctx, `INSERT INTO subscriptions(name,source_type,url,content,parse_options_json,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, s.Name, s.SourceType, s.URL, s.Content, string(s.ParseOptions), boolInt(s.Enabled), now, now)
 	if isUniqueError(err) {
@@ -174,12 +166,7 @@ func UpdateSubscription(ctx context.Context, db *sql.DB, id int64, s Subscriptio
 	if err != nil {
 		return Subscription{}, err
 	}
-	now := time.Now().UTC()
-	previous, _ := time.Parse("2006-01-02T15:04:05.000Z", old.UpdatedAt)
-	if !now.After(previous) {
-		now = previous.Add(time.Millisecond)
-	}
-	s.UpdatedAt = now.Format("2006-01-02T15:04:05.000Z")
+	s.UpdatedAt = nextUpdatedAt(old.UpdatedAt)
 	_, err = db.ExecContext(ctx, `UPDATE subscriptions SET name=?,source_type=?,url=?,content=?,parse_options_json=?,enabled=?,updated_at=? WHERE id=?`, s.Name, s.SourceType, s.URL, s.Content, string(s.ParseOptions), boolInt(s.Enabled), s.UpdatedAt, id)
 	if isUniqueError(err) {
 		return Subscription{}, ErrConflict
@@ -211,4 +198,28 @@ func boolInt(v bool) int {
 }
 func isUniqueError(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(fmt.Sprint(err)), "unique constraint")
+}
+
+func validateName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", &ValidationError{"name", "must not be empty"}
+	}
+	if len([]rune(name)) > MaxSubscriptionNameRunes {
+		return "", &ValidationError{"name", "exceeds 128 characters"}
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", &ValidationError{"name", "contains a control character"}
+		}
+	}
+	return name, nil
+}
+
+func nextUpdatedAt(previous string) string {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	if parsed, err := time.Parse("2006-01-02T15:04:05.000Z", previous); err == nil && !now.After(parsed) {
+		now = parsed.Add(time.Millisecond)
+	}
+	return now.Format("2006-01-02T15:04:05.000Z")
 }

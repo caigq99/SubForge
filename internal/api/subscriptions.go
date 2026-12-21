@@ -155,14 +155,18 @@ func decodeSubscriptionRequest(w http.ResponseWriter, r *http.Request, q *subscr
 	return true
 }
 func writeStorageError(w http.ResponseWriter, err error) {
+	writeResourceStorageError(w, err, "subscription")
+}
+
+func writeResourceStorageError(w http.ResponseWriter, err error, resource string) {
 	var validation *storage.ValidationError
 	switch {
 	case errors.As(err, &validation):
 		writeAPIError(w, 400, "validation_error", validation.Message, validation.Field)
 	case errors.Is(err, storage.ErrNotFound):
-		writeAPIError(w, 404, "not_found", "subscription not found", "")
+		writeAPIError(w, 404, "not_found", resource+" not found", "")
 	case errors.Is(err, storage.ErrConflict):
-		writeAPIError(w, 409, "conflict", "subscription name already exists", "name")
+		writeAPIError(w, 409, "conflict", resource+" name already exists", "name")
 	default:
 		writeAPIError(w, 500, "internal_error", "request failed", "")
 	}
