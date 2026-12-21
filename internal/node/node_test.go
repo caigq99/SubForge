@@ -162,6 +162,9 @@ func TestNodeNormalize(t *testing.T) {
 			n.Protocol = Protocol(" " + strings.ToUpper(string(protocol)) + " ")
 			n.Transport = Transport{Type: " WS ", Headers: map[string]string{"hOsT": " cdn.invalid "}}
 			n.TLS = TLS{ALPN: []string{" h2 ", "", "h2", "http/1.1"}}
+			if protocol == ProtocolHTTP {
+				n.TLS.ServerName, n.TLS.Fingerprint = " sni.invalid ", " CHROME "
+			}
 			if protocol == ProtocolVLESS {
 				n.TLS.Reality = &Reality{PublicKey: "fictional-public-key"}
 			}
@@ -172,9 +175,13 @@ func TestNodeNormalize(t *testing.T) {
 			if got.Protocol != protocol || got.Server != "example.invalid" || got.Name != "fixture" {
 				t.Fatalf("not normalized: %#v", got)
 			}
-			if protocol == ProtocolSOCKS5 || protocol == ProtocolHTTP {
+			if protocol == ProtocolSOCKS5 {
 				if !reflect.DeepEqual(got.Transport, Transport{}) || !reflect.DeepEqual(got.TLS, TLS{}) {
-					t.Fatal("non-proxy protocol retained transport/TLS")
+					t.Fatal("SOCKS5 retained transport/TLS")
+				}
+			} else if protocol == ProtocolHTTP {
+				if !reflect.DeepEqual(got.Transport, Transport{}) || !got.TLS.Enabled || got.TLS.ServerName != "sni.invalid" || got.TLS.Fingerprint != "chrome" || !reflect.DeepEqual(got.TLS.ALPN, []string{"h2", "http/1.1"}) {
+					t.Fatalf("HTTP transport/TLS normalization: %#v", got)
 				}
 			} else {
 				if got.Transport.Type != "ws" || got.Transport.Path != "/" || got.Transport.Headers["Host"] != "cdn.invalid" {

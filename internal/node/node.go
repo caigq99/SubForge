@@ -172,35 +172,39 @@ func (n Node) Validate() error {
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// Normalize returns a deterministic normalized copy. SOCKS5 and HTTP have no
-// transport or TLS semantics in this model, so those fields are cleared.
+// Normalize returns a deterministic normalized copy. SOCKS5 has no transport
+// or TLS semantics, while HTTP has no transport semantics.
 func (n Node) Normalize() (Node, error) {
 	n.Name = strings.TrimSpace(n.Name)
 	n.Protocol = Protocol(strings.ToLower(strings.TrimSpace(string(n.Protocol))))
 	n.Server = strings.ToLower(strings.TrimSpace(n.Server))
 	if n.Protocol == ProtocolSOCKS5 || n.Protocol == ProtocolHTTP {
 		n.Transport = Transport{}
+	}
+	if n.Protocol == ProtocolSOCKS5 {
 		n.TLS = TLS{}
 	} else {
-		n.Transport.Type = strings.ToLower(strings.TrimSpace(n.Transport.Type))
-		if n.Transport.Type == "" {
-			n.Transport.Type = "tcp"
-		}
-		n.Transport.Path = strings.TrimSpace(n.Transport.Path)
-		if n.Transport.Type == "ws" && n.Transport.Path == "" {
-			n.Transport.Path = "/"
-		}
-		n.Transport.Host = strings.TrimSpace(n.Transport.Host)
-		n.Transport.ServiceName = strings.TrimSpace(n.Transport.ServiceName)
-		if n.Transport.Headers != nil {
-			headers := make(map[string]string, len(n.Transport.Headers))
-			for k, v := range n.Transport.Headers {
-				key := httpCanonicalHeaderKey(strings.TrimSpace(k))
-				if key != "" {
-					headers[key] = strings.TrimSpace(v)
-				}
+		if n.Protocol != ProtocolHTTP {
+			n.Transport.Type = strings.ToLower(strings.TrimSpace(n.Transport.Type))
+			if n.Transport.Type == "" {
+				n.Transport.Type = "tcp"
 			}
-			n.Transport.Headers = headers
+			n.Transport.Path = strings.TrimSpace(n.Transport.Path)
+			if n.Transport.Type == "ws" && n.Transport.Path == "" {
+				n.Transport.Path = "/"
+			}
+			n.Transport.Host = strings.TrimSpace(n.Transport.Host)
+			n.Transport.ServiceName = strings.TrimSpace(n.Transport.ServiceName)
+			if n.Transport.Headers != nil {
+				headers := make(map[string]string, len(n.Transport.Headers))
+				for k, v := range n.Transport.Headers {
+					key := httpCanonicalHeaderKey(strings.TrimSpace(k))
+					if key != "" {
+						headers[key] = strings.TrimSpace(v)
+					}
+				}
+				n.Transport.Headers = headers
+			}
 		}
 		n.TLS.ServerName = strings.TrimSpace(n.TLS.ServerName)
 		n.TLS.Fingerprint = strings.ToLower(strings.TrimSpace(n.TLS.Fingerprint))

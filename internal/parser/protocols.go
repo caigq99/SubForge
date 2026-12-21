@@ -318,16 +318,21 @@ func parseProxy(u *url.URL, protocol node.Protocol, defaultPort int, tls bool) (
 		return node.Node{}, errField("server")
 	}
 	n := node.Node{Name: uriName(u, server, port), Protocol: protocol, Server: server, Port: port}
+	q := uriQuery(u)
 	if u.User != nil {
 		n.Auth.Username = u.User.Username()
 		if password, ok := u.User.Password(); ok {
 			n.Auth.Password = password
 		}
 	}
+	known := map[string]bool{}
 	if tls {
-		setExtension(&n, "tls", true)
+		n.TLS.Enabled = true
+		n.TLS.ServerName = q.Get("sni")
+		n.TLS.Insecure = boolQuery(q, "allowInsecure", "insecure")
+		known = map[string]bool{"sni": true, "allowInsecure": true, "insecure": true}
 	}
-	preserveQuery(&n, u.Query(), map[string]bool{})
+	preserveQuery(&n, q, known)
 	return n, nil
 }
 

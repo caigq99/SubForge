@@ -68,8 +68,13 @@ func TestDefaultProtocolFixtures(t *testing.T) {
 		}},
 		{"https", "https://fake-user:fake-pass@[2001:db8::2]#HTTPS", func(t *testing.T, n node.Node) {
 			assertNode(t, n, node.ProtocolHTTP, "2001:db8::2", 443, "HTTPS")
-			if string(n.Extensions["tls"]) != "true" {
-				t.Fatalf("HTTPS TLS extension: %#v", n.Extensions)
+			if !n.TLS.Enabled || n.Extensions["tls"] != nil {
+				t.Fatalf("HTTPS TLS mapping: %#v", n)
+			}
+		}},
+		{"https TLS options", "https://fake-user:fake-pass@proxy.example.invalid?sni=tls.example.invalid&allowInsecure=1", func(t *testing.T, n node.Node) {
+			if !n.TLS.Enabled || n.TLS.ServerName != "tls.example.invalid" || !n.TLS.Insecure {
+				t.Fatalf("HTTPS TLS options: %#v", n.TLS)
 			}
 		}},
 	}
