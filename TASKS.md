@@ -12,7 +12,7 @@
 
 1. [x] **项目骨架** — 目标：建立 Go 模块、目录约定和构建入口。验收：`go test ./...` 通过，二进制可构建。测试：`go test ./...`、`go build ./...`。
 2. [x] **许可证** — 目标：添加 AGPL-3.0 全文及版权说明。验收：许可证文件完整，前后端自研声明清楚。测试：人工检查许可证文件和仓库版权头。
-3. [ ] **配置** — 目标：定义配置加载、默认值与环境变量覆盖。验收：非法配置启动失败并指出字段，秘密不打印。测试：`go test ./... -run TestConfig`。
+3. [x] **配置** — 目标：定义配置加载、默认值与环境变量覆盖。验收：非法配置启动失败并指出字段，秘密不打印。测试：`go test ./... -run TestConfig`。
 4. [ ] **日志** — 目标：结构化日志与敏感值脱敏。验收：令牌、密码、认证 URI 不出现在捕获日志。测试：`go test ./... -run TestLogRedaction`。
 5. [ ] **健康检查** — 目标：提供 liveness/readiness 检查。验收：服务状态与数据库不可用状态能区分。测试：`go test ./... -run TestHealth`。
 6. [ ] **SQLite** — 目标：接入 modernc SQLite 并设置 WAL、外键和 busy timeout。验收：新连接读取 PRAGMA 值正确。测试：`go test ./... -run TestSQLitePragmas`。

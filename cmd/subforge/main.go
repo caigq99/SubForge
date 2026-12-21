@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/caigq99/SubForge/internal/api"
+	"github.com/caigq99/SubForge/internal/config"
 	"github.com/caigq99/SubForge/internal/version"
 )
 
@@ -23,13 +24,14 @@ func main() {
 		return
 	}
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
 	}
 
 	server := &http.Server{
-		Addr:              ":" + port,
+		Addr:              cfg.ListenAddr,
 		Handler:           api.NewHandler(version.Version),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
