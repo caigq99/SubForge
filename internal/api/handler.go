@@ -33,7 +33,15 @@ func NewHandlerWithChecks(version string, checks map[string]ReadinessCheck) http
 }
 
 // NewHandlerWithDeps builds the application handler with its storage dependency.
+// It keeps the historical test constructor behavior: management routes are
+// unauthenticated. Production uses NewHandlerWithDepsAndAuth below.
 func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sql.DB) http.Handler {
+	return NewHandlerWithDepsAndAuth(version, checks, db, AuthOptions{})
+}
+
+// NewHandlerWithDepsAndAuth builds the application handler with explicit
+// authentication settings. The production entry point enables this.
+func NewHandlerWithDepsAndAuth(version string, checks map[string]ReadinessCheck, db *sql.DB, options AuthOptions) http.Handler {
 	checkNames := make([]string, 0, len(checks))
 	checkers := make(map[string]ReadinessCheck, len(checks))
 	for name, check := range checks {
@@ -46,6 +54,11 @@ func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sq
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", readinessHandler(checkers, checkNames))
 	mux.Handle("/share/", publicShareRoutes(db))
+	var auth *authService
+	if db != nil {
+		auth = newAuthService(db, options)
+		mux.Handle("/api/auth/", authRoutes(auth))
+	}
 	builder := build.New(db)
 	mux.Handle("/api/subscriptions", subscriptionRoutes(db, builder))
 	mux.Handle("/api/subscriptions/", subscriptionRoutes(db, builder))
@@ -62,7 +75,7 @@ func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sq
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = fmt.Fprintf(w, "SubForge\nVersion: %s\n", version)
 	})
-	return mux
+	return authenticate(mux, auth)
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {

@@ -21,6 +21,7 @@ type Config struct {
 	LogLevel          string
 	AdminPasswordHash string
 	BasePath          string
+	SecureCookies     bool
 }
 
 // Load reads configuration from the environment and validates it.
@@ -35,11 +36,16 @@ func Load() (*Config, error) {
 		}
 	}
 
+	secureCookies, err := boolOrEnv("SUBFORGE_COOKIE_SECURE", true)
+	if err != nil {
+		return nil, fmt.Errorf("config SecureCookies: %w", err)
+	}
 	cfg := &Config{
-		ListenAddr: listenAddr,
-		DataDir:    defaultOrEnv("SUBFORGE_DATA_DIR", defaultDataDir),
-		LogLevel:   defaultOrEnv("SUBFORGE_LOG_LEVEL", defaultLogLevel),
-		BasePath:   os.Getenv("SUBFORGE_BASE_PATH"),
+		ListenAddr:    listenAddr,
+		DataDir:       defaultOrEnv("SUBFORGE_DATA_DIR", defaultDataDir),
+		LogLevel:      defaultOrEnv("SUBFORGE_LOG_LEVEL", defaultLogLevel),
+		BasePath:      os.Getenv("SUBFORGE_BASE_PATH"),
+		SecureCookies: secureCookies,
 	}
 
 	if err := validateListenAddr(cfg.ListenAddr); err != nil {
@@ -60,6 +66,18 @@ func defaultOrEnv(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func boolOrEnv(name string, fallback bool) (bool, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("must be a boolean")
+	}
+	return parsed, nil
 }
 
 func validateListenAddr(addr string) error {
