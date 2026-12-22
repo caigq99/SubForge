@@ -92,6 +92,10 @@ func collectionRoutes(db *sql.DB, builder *build.Service) http.Handler {
 			return
 		}
 		idText := strings.TrimPrefix(r.URL.Path, "/api/collections/")
+		if strings.Contains(idText, "/share-tokens") {
+			shareTokenRoutes(db, idText).ServeHTTP(w, r)
+			return
+		}
 		if idText == r.URL.Path {
 			http.NotFound(w, r)
 			return
