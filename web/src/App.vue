@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { apiFetch, refreshSession, setUnauthorizedHandler } from './api'
+import SubscriptionsView from './views/SubscriptionsView.vue'
 
 const sections = ['订阅', '集合', '算子', '分享 token', '预览']
 const activeSection = ref(sections[0])
@@ -97,7 +98,8 @@ onMounted(checkSession)
       </aside>
       <main class="main-content">
         <div class="breadcrumb">工作区 <span>/</span> {{ activeSection }}</div>
-        <section class="placeholder-view">
+        <SubscriptionsView v-if="activeSection === '订阅'" />
+        <section v-else class="placeholder-view">
           <div class="view-kicker">SUBFORGE / {{ String(sections.indexOf(activeSection) + 1).padStart(2, '0') }}</div>
           <h1>{{ activeSection }}</h1>
           <p>此视图将在后续任务中实现。</p>

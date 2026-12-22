@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test'
+
+test('login, create, edit, and delete a subscription', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('管理员密码').fill('e2e-admin-password')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByRole('heading', { name: '订阅', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '新建订阅' }).click()
+  await page.getByLabel('名称').fill('E2E feed')
+  await page.getByLabel('来源类型').selectOption('text')
+  await page.getByLabel('订阅内容').fill('ss://fixture')
+  await page.getByRole('button', { name: '保存订阅' }).click()
+  await expect(page.getByRole('cell', { name: 'E2E feed', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '编辑' }).click()
+  await page.getByLabel('名称').fill('Edited E2E feed')
+  await page.getByRole('button', { name: '保存订阅' }).click()
+  await expect(page.getByRole('cell', { name: 'Edited E2E feed', exact: true })).toBeVisible()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: '删除' }).click()
+  await expect(page.getByRole('heading', { name: '还没有订阅' })).toBeVisible()
+})
