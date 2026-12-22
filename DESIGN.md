@@ -67,7 +67,7 @@ MVP 支持 `ss`、`vmess`、`vless`、`trojan`、`hysteria2`、`tuic`、`socks5`
 
 ### 订阅输出 HTTP 契约
 
-管理侧当前快照通过 `GET`/`HEAD /api/collections/{id}/output/{clash|v2rayn}` 读取；其他方法返回 405。该路由只查询已发布的当前快照，不展开来源或运行 pipeline。Clash 返回 `application/yaml; charset=utf-8`，V2rayN 返回 `text/plain; charset=utf-8`；响应使用 `Cache-Control: private, no-cache` 和基于 producer、快照版本及内容 SHA-256 的强 ETag。匹配 `If-None-Match` 时返回无 body 的 304，HEAD 返回与 GET 相同响应头且无 body。集合不存在返回 404，集合存在但该 producer 没有当前快照返回 409。此路由不含公开分享 token；分享授权由第 39 项实现。
+管理侧当前快照通过 `GET`/`HEAD /api/collections/{id}/output/{clash|v2rayn}` 读取；其他方法返回 405。该路由只查询已发布的当前快照，不展开来源或运行 pipeline。Clash 返回 `application/yaml; charset=utf-8`，V2rayN 返回 `text/plain; charset=utf-8`；响应使用 `Cache-Control: private, no-cache` 和基于 producer、快照版本及内容 SHA-256 的强 ETag。匹配 `If-None-Match` 时返回无 body 的 304，HEAD 返回与 GET 相同响应头且无 body。集合不存在返回 404，集合存在但该 producer 没有当前快照返回 409。此路由不含公开分享 token；公开分享使用 `GET`/`HEAD /share/{token}/{clash|v2rayn}`，只读取 token 绑定集合的当前快照。无效、撤销、过期 token、缺少快照和非法 format 统一返回不含管理信息的 404；公开链接使用 `Cache-Control: private, no-cache`、`Referrer-Policy: no-referrer` 和 `X-Content-Type-Options: nosniff`。
 
 ## 6. 安全要求
 

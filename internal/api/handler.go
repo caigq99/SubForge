@@ -45,6 +45,7 @@ func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sq
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", readinessHandler(checkers, checkNames))
+	mux.Handle("/share/", publicShareRoutes(db))
 	builder := build.New(db)
 	mux.Handle("/api/subscriptions", subscriptionRoutes(db, builder))
 	mux.Handle("/api/subscriptions/", subscriptionRoutes(db, builder))

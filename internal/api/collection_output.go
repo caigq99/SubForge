@@ -30,14 +30,8 @@ func collectionOutputHandler(db *sql.DB, path string) http.Handler {
 			writeAPIError(w, http.StatusBadRequest, "invalid_id", "id must be a positive integer", "id")
 			return
 		}
-		var producer storage.SnapshotProducer
-		var contentType string
-		switch parts[2] {
-		case "clash":
-			producer, contentType = storage.SnapshotProducerClash, "application/yaml; charset=utf-8"
-		case "v2rayn":
-			producer, contentType = storage.SnapshotProducerV2RayN, "text/plain; charset=utf-8"
-		default:
+		producer, contentType, ok := outputFormat(parts[2])
+		if !ok {
 			writeAPIError(w, http.StatusBadRequest, "invalid_format", "format must be clash or v2rayn", "format")
 			return
 		}
@@ -58,21 +52,40 @@ func collectionOutputHandler(db *sql.DB, path string) http.Handler {
 			}
 			return
 		}
-		digest := sha256.Sum256([]byte(snapshot.Content))
-		etag := fmt.Sprintf("\"%s-%d-%x\"", producer, snapshot.Version, digest)
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Cache-Control", "private, no-cache")
-		w.Header().Set("ETag", etag)
-		w.Header().Set("Content-Length", strconv.Itoa(len(snapshot.Content)))
-		if ifNoneMatch(r.Header.Values("If-None-Match"), etag) {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(snapshot.Content))
-		}
+		writeSnapshotResponse(w, r, snapshot, producer, contentType, false)
 	})
+}
+
+func outputFormat(format string) (storage.SnapshotProducer, string, bool) {
+	switch format {
+	case "clash":
+		return storage.SnapshotProducerClash, "application/yaml; charset=utf-8", true
+	case "v2rayn":
+		return storage.SnapshotProducerV2RayN, "text/plain; charset=utf-8", true
+	default:
+		return "", "", false
+	}
+}
+
+func writeSnapshotResponse(w http.ResponseWriter, r *http.Request, snapshot storage.Snapshot, producer storage.SnapshotProducer, contentType string, public bool) {
+	digest := sha256.Sum256([]byte(snapshot.Content))
+	etag := fmt.Sprintf("\"%s-%d-%x\"", producer, snapshot.Version, digest)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if public {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Content-Length", strconv.Itoa(len(snapshot.Content)))
+	if ifNoneMatch(r.Header.Values("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write([]byte(snapshot.Content))
+	}
 }
 
 func ifNoneMatch(values []string, etag string) bool {
