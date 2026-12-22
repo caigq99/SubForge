@@ -168,3 +168,19 @@ h1 { margin: 12px 0 8px; font-size: 25px; line-height: 1.25; font-weight: 650; }
 .collection-source-names { display: block; max-width: 420px; margin-top: 4px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 @media (prefers-color-scheme: dark) { .collection-source-heading { color: #c5d0ce; } }
 @media (max-width: 640px) { .collection-source-list li { grid-template-columns: 22px 32px minmax(0, 1fr) auto; gap: 4px; } .source-actions .icon-button { width: 25px; } }
+
+.pipeline-editor { margin-top: 18px; }
+.pipeline-add { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; margin: 10px 0; }
+.pipeline-add label, .pipeline-fields label, .pipeline-rule label, .pipeline-key label { color: var(--muted); font-size: 11px; }
+.pipeline-list { display: flex; flex-direction: column; gap: 8px; padding: 0; list-style: none; }
+.pipeline-step { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 4px; }
+.pipeline-step > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pipeline-step > header strong { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.pipeline-step small { color: var(--muted); font-weight: 400; }
+.pipeline-fields { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pipeline-fields input:not([type=checkbox]), .pipeline-fields select, .pipeline-add select { min-width: 0; min-height: 34px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: inherit; font-size: 12px; }
+.pipeline-rule, .pipeline-key { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.pipeline-rule label:has(input[type=checkbox]), .pipeline-fields > label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.pipeline-raw { max-height: 220px; overflow: auto; padding: 9px; background: rgb(108 122 124 / 8%); font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pipeline-fields .secondary-button { align-self: flex-start; min-height: 32px; }
+@media (max-width: 640px) { .pipeline-add { grid-template-columns: 1fr; } .pipeline-rule, .pipeline-key { grid-template-columns: 68px minmax(0, 1fr); } }

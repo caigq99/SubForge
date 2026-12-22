@@ -56,7 +56,7 @@
 44. [x] **Vue 前端壳** — 目标：建立 Vue 3/TypeScript/Vite 应用并内嵌静态资源。验收：生产构建可由单一 Go 二进制提供。测试：`npm run build`、`go test ./...`、二进制静态资源冒烟测试。
 45. [x] **sub 页面** — 目标：提供订阅列表和编辑工作流。验收：CRUD 状态、校验错误与 API 一致。测试：前端组件测试及 Playwright E2E。
 46. [x] **collection 页面** — 目标：管理集合及来源顺序。验收：保存后顺序与后端一致，错误可见。测试：前端组件测试及 Playwright E2E。
-47. [ ] **processor 页面** — 目标：配置结构化算子 pipeline。验收：只展示支持的算子与参数，无脚本入口。测试：组件测试及 pipeline API E2E **[golden]**。
+47. [x] **processor 页面** — 目标：配置结构化算子 pipeline。验收：只展示支持的算子与参数，无脚本入口。测试：组件测试及 pipeline API E2E **[golden]**。
 48. [ ] **token 页面** — 目标：创建、查看一次性明文、撤销分享 token。验收：明文不重复展示，状态与后端一致。测试：前端组件测试和 token E2E。
 49. [ ] **preview 页面** — 目标：呈现 preview API 的节点结果和结构化错误。验收：成功/失败状态可区分且不显示秘密。测试：组件测试及 Playwright E2E **[golden]**。
 50. [ ] **性能基准 CI** — 目标：在固定 2 vCPU/2 GiB 环境执行性能门禁。验收：冷启动 P95≤500ms、空闲 RSS≤80MiB、1000 节点 P95≤1s、命中 P95≤100ms、20 并发 P95≤250ms 且零错误。测试：CI benchmark/压测任务并留存测量元数据。

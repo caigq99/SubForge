@@ -6,7 +6,7 @@ import type { Collection, Subscription } from '../types'
 
 const sub = (id: number, name: string): Subscription => ({ id, name, sourceType: 'text', url: null, content: 'fixture', parseOptions: {}, enabled: true, createdAt: '', updatedAt: '' })
 const collection: Collection = {
-  id: 9, name: 'Existing', config: { operators: [{ type: 'sort', version: 1, params: { key: 'name' } }] },
+  id: 9, name: 'Existing', config: { operators: [{ type: 'sort', version: 1, params: { keys: [{ field: 'name', order: 'asc' }] } }] },
   sources: [
     { type: 'subscription', subscriptionId: 1, fileId: null, position: 0, options: {} },
     { type: 'subscription', subscriptionId: 2, fileId: null, position: 1, options: { tag: 'kept' } },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
-import type { Collection, CollectionSource, ManagedFile, Subscription } from '../types'
+import { computed, reactive, ref, watch } from 'vue'
+import type { Collection, CollectionOperator, CollectionSource, ManagedFile, Subscription } from '../types'
+import PipelineEditor from './PipelineEditor.vue'
 
 const props = defineProps<{
   item: Collection | null
@@ -16,17 +17,16 @@ const emit = defineEmits<{
   save: [value: { name: string; config: Record<string, unknown>; sources: CollectionSource[] }]
   cancel: []
 }>()
-const form = reactive({ name: '', sources: [] as CollectionSource[] })
+const cloneJSON = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+const form = reactive({ name: '', sources: [] as CollectionSource[], operators: [] as CollectionOperator[] })
+const pipelineError = ref('')
 const availableSubscriptions = computed(() => props.subscriptions.filter(item => !form.sources.some(source => source.type === 'subscription' && source.subscriptionId === item.id)))
 const availableFiles = computed(() => props.files.filter(item => !form.sources.some(source => source.type === 'file' && source.fileId === item.id)))
-const operatorsCount = computed(() => {
-  const operators = props.item?.config.operators
-  return Array.isArray(operators) ? operators.length : 0
-})
 
 watch(() => props.item, item => {
   form.name = item?.name ?? ''
   form.sources = (item?.sources ?? []).map(source => ({ ...source, options: { ...source.options } }))
+  form.operators = Array.isArray(item?.config.operators) ? cloneJSON(item.config.operators as CollectionOperator[]) : []
 }, { immediate: true })
 
 function addSubscription(event: Event) {
@@ -53,11 +53,12 @@ function sourceName(source: CollectionSource) {
     : props.files.find(item => item.id === source.fileId)?.name ?? `文件 #${source.fileId}`
 }
 function submit() {
+  if (pipelineError.value) return
   const name = form.name.trim()
   if (!name) return
   emit('save', {
     name,
-    config: props.item?.config ?? {},
+    config: { ...(props.item?.config ?? {}), operators: cloneJSON(form.operators) },
     sources: form.sources.map((source, position) => ({ ...source, position })),
   })
 }
@@ -104,10 +105,11 @@ function submit() {
           </li>
         </ol>
         <div v-else class="source-empty">尚未添加来源</div>
-        <p class="operator-summary">算子配置：{{ operatorsCount }} 个（在算子页面管理）</p>
+        <p v-if="pipelineError" class="field-error" role="alert">{{ pipelineError }}</p>
+        <PipelineEditor v-model="form.operators" :saving="saving" :field-errors="fieldErrors" @validation="pipelineError = $event" />
         <footer class="dialog-actions">
           <button class="secondary-button" type="button" :disabled="saving" @click="emit('cancel')">取消</button>
-          <button class="primary-button" type="submit" :disabled="saving || !form.name.trim()">{{ saving ? '正在保存…' : '保存集合' }}</button>
+          <button class="primary-button" type="submit" :disabled="saving || !form.name.trim() || !!pipelineError || form.operators.some(step => !['filter','rename','dedupe','sort'].includes(String(step.type)) || step.version !== 1)">{{ saving ? '正在保存…' : '保存集合' }}</button>
         </footer>
       </form>
     </section>

@@ -42,3 +42,10 @@ export interface AuthStatus {
   authenticated: boolean
   csrfToken?: string
 }
+
+export interface CollectionOperator {
+  type?: unknown
+  version?: unknown
+  params?: unknown
+  [key: string]: unknown
+}
