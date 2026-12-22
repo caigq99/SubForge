@@ -49,6 +49,95 @@ func TestRenderV2rayNLinksRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRenderV2rayNBase64RoundTrips(t *testing.T) {
+	links, err := RenderV2rayNLinks(v2raynFixtures())
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := RenderV2rayN(v2raynFixtures())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeV2rayN(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded, links) {
+		t.Fatalf("decoded links differ from renderer links")
+	}
+	parsed, err := parser.NewDefault().ParseText(string(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := parser.NewDefault().ParseURIs(links)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(parsed, want) {
+		t.Fatalf("parsed Base64 nodes differ from parsed links")
+	}
+}
+
+func TestDecodeV2rayNVariantsAndEmpty(t *testing.T) {
+	if got, err := DecodeV2rayN(nil); err != nil || len(got) != 0 {
+		t.Fatalf("empty bytes = %#v, %v", got, err)
+	}
+	if got, err := DecodeV2rayN([]byte(" \r\n\t")); err != nil || len(got) != 0 {
+		t.Fatalf("whitespace = %#v, %v", got, err)
+	}
+	plain := "https://example.invalid/?q=🌐\r\n\n  socks5://proxy.invalid:1080  \r\n"
+	for _, tc := range []struct {
+		name string
+		data string
+	}{
+		{"standard padded with whitespace", " \n" + base64.StdEncoding.EncodeToString([]byte(plain))[:8] + " \t" + base64.StdEncoding.EncodeToString([]byte(plain))[8:] + "\r\n"},
+		{"standard unpadded", strings.TrimRight(base64.StdEncoding.EncodeToString([]byte(plain)), "=")},
+		{"url-safe unpadded", strings.TrimRight(base64.URLEncoding.EncodeToString([]byte(plain)), "=")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecodeV2rayN([]byte(tc.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"https://example.invalid/?q=🌐", "socks5://proxy.invalid:1080"}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestDecodeV2rayNErrorsDoNotLeakInput(t *testing.T) {
+	for _, input := range []string{"secret-not-base64!", base64.StdEncoding.EncodeToString([]byte{0xff, 0xfe})} {
+		_, err := DecodeV2rayN([]byte(input))
+		if err == nil || strings.Contains(err.Error(), input) {
+			t.Fatalf("DecodeV2rayN(%q) error = %v", input, err)
+		}
+	}
+}
+
+func TestEncodeV2rayNLinksPropertyRoundTrip(t *testing.T) {
+	state := uint32(0x5eed1234)
+	alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?#%+_-"
+	for sample := 0; sample < 100; sample++ {
+		count := int(state%80) + 1
+		links := make([]string, count)
+		for i := range links {
+			length := int(state%120) + 1
+			var b strings.Builder
+			for j := 0; j < length; j++ {
+				state = state*1664525 + 1013904223
+				b.WriteByte(alphabet[int(state)%len(alphabet)])
+			}
+			links[i] = b.String()
+		}
+		got, err := DecodeV2rayN(encodeV2rayNLinks(links))
+		if err != nil || !reflect.DeepEqual(got, links) {
+			t.Fatalf("sample %d round trip failed: err=%v", sample, err)
+		}
+	}
+}
+
 func TestRenderV2rayNLinkStructure(t *testing.T) {
 	links, err := RenderV2rayNLinks(v2raynFixtures())
 	if err != nil {

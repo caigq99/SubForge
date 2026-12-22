@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/caigq99/SubForge/internal/node"
 )
@@ -35,6 +37,58 @@ func RenderV2rayNLinks(nodes []node.Node) ([]string, error) {
 		links = append(links, link)
 	}
 	return links, nil
+}
+
+// RenderV2rayN renders links as a standard padded Base64 subscription.
+func RenderV2rayN(nodes []node.Node) ([]byte, error) {
+	links, err := RenderV2rayNLinks(nodes)
+	if err != nil {
+		return nil, err
+	}
+	return encodeV2rayNLinks(links), nil
+}
+
+func encodeV2rayNLinks(links []string) []byte {
+	if len(links) == 0 {
+		return []byte{}
+	}
+	return []byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n"))))
+}
+
+// DecodeV2rayN decodes a Base64 subscription and returns its non-empty URI lines.
+func DecodeV2rayN(data []byte) ([]string, error) {
+	if len(data) == 0 || strings.TrimSpace(string(data)) == "" {
+		return []string{}, nil
+	}
+	compact := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, string(data))
+	var decoded []byte
+	var err error
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		decoded, err = encoding.DecodeString(compact)
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid V2rayN Base64 data")
+	}
+	if !utf8.Valid(decoded) {
+		return nil, fmt.Errorf("V2rayN Base64 data does not decode to valid UTF-8")
+	}
+	lines := strings.Split(string(decoded), "\n")
+	result := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line != "" {
+			result = append(result, line)
+		}
+	}
+	return result, nil
 }
 
 func validateV2rayNFields(n node.Node) error {
