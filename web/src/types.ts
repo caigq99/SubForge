@@ -10,6 +10,35 @@ export interface Subscription {
   updatedAt: string
 }
 
+export interface ManagedFile {
+  id: number
+  name: string
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CollectionSource {
+  type: 'subscription' | 'file'
+  subscriptionId: number | null
+  fileId: number | null
+  position: number
+  options: Record<string, unknown>
+}
+
+export interface Collection {
+  id: number
+  name: string
+  config: Record<string, unknown>
+  sources: CollectionSource[]
+  createdAt: string
+  updatedAt: string
+}
+
 export interface APIError {
   error: { code: string; message: string; field?: string }
+}
+export interface AuthStatus {
+  authenticated: boolean
+  csrfToken?: string
 }

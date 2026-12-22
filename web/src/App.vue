@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { apiFetch, refreshSession, setUnauthorizedHandler } from './api'
 import SubscriptionsView from './views/SubscriptionsView.vue'
+import CollectionsView from './views/CollectionsView.vue'
 
 const sections = ['订阅', '集合', '算子', '分享 token', '预览']
 const activeSection = ref(sections[0])
@@ -99,6 +100,7 @@ onMounted(checkSession)
       <main class="main-content">
         <div class="breadcrumb">工作区 <span>/</span> {{ activeSection }}</div>
         <SubscriptionsView v-if="activeSection === '订阅'" />
+        <CollectionsView v-else-if="activeSection === '集合'" />
         <section v-else class="placeholder-view">
           <div class="view-kicker">SUBFORGE / {{ String(sections.indexOf(activeSection) + 1).padStart(2, '0') }}</div>
           <h1>{{ activeSection }}</h1>
