@@ -314,6 +314,18 @@ func jsonValueNode(value any) *yaml.Node {
 
 func validateClashFields(n node.Node) error {
 	bad := func(field string) error { return fmt.Errorf("%s cannot be represented for %s", field, n.Protocol) }
+	if n.Protocol == node.ProtocolSOCKS5 || n.Protocol == node.ProtocolHTTP {
+		typ := strings.ToLower(strings.TrimSpace(n.Transport.Type))
+		if typ != "" && typ != "tcp" {
+			return bad("transport")
+		}
+		if n.Transport.Path != "" || n.Transport.Host != "" || n.Transport.ServiceName != "" || len(n.Transport.Headers) > 0 {
+			return bad("transport fields")
+		}
+		if n.Protocol == node.ProtocolSOCKS5 && (n.TLS.Enabled || n.TLS.ServerName != "" || n.TLS.Insecure || len(n.TLS.ALPN) > 0 || n.TLS.Fingerprint != "" || n.TLS.Reality != nil) {
+			return bad("TLS fields")
+		}
+	}
 	if n.Auth.Flow != "" && n.Protocol != node.ProtocolVLESS {
 		return bad("flow")
 	}
@@ -342,7 +354,7 @@ func validateClashFields(n node.Node) error {
 	if typ != "" && typ != "tcp" && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.Protocol == node.ProtocolSOCKS5 || n.Protocol == node.ProtocolHTTP) {
 		return bad("transport")
 	}
-	if hasTransport && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.Protocol == node.ProtocolSOCKS5 || n.Protocol == node.ProtocolHTTP) {
+	if hasTransport && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC) {
 		if typ == "" || typ == "tcp" {
 			return bad("transport fields")
 		}

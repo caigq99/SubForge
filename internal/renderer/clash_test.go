@@ -255,6 +255,49 @@ func TestRenderClashUnrepresentableFields(t *testing.T) {
 	}
 }
 
+func TestRenderClashRejectsSOCKS5AndHTTPTransportFields(t *testing.T) {
+	base := node.Node{Name: "proxy", Protocol: node.ProtocolSOCKS5, Server: "proxy.example", Port: 1080, Auth: node.Auth{Username: "fake-user", Password: "fake-pass"}}
+	cases := []struct {
+		name   string
+		mutate func(*node.Node)
+		field  string
+	}{
+		{"socks5 ws transport", func(n *node.Node) { n.Transport.Type = "ws" }, "transport"},
+		{"socks5 path", func(n *node.Node) { n.Transport.Path = "/fake-path" }, "transport fields"},
+		{"http grpc transport", func(n *node.Node) { n.Protocol = node.ProtocolHTTP; n.Transport.Type = "grpc" }, "transport"},
+		{"http host", func(n *node.Node) { n.Protocol = node.ProtocolHTTP; n.Transport.Host = "fake-host" }, "transport fields"},
+		{"socks5 TLS", func(n *node.Node) { n.TLS.Enabled = true }, "TLS fields"},
+		{"socks5 TLS server name", func(n *node.Node) { n.TLS.ServerName = "fake-sni" }, "TLS fields"},
+		{"socks5 TLS reality", func(n *node.Node) { n.TLS.Reality = &node.Reality{PublicKey: "fake-key"} }, "TLS fields"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			n := base
+			tc.mutate(&n)
+			_, err := RenderClash([]node.Node{base, n})
+			if err == nil || !strings.Contains(err.Error(), "node 1") || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("error = %v, want node 1 and %q", err, tc.field)
+			}
+			for _, secret := range []string{"fake-user", "fake-pass", "fake-path", "fake-host", "fake-sni", "fake-key"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("error leaked %q: %v", secret, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderClashSOCKS5TCPTransportAllowed(t *testing.T) {
+	n := node.Node{Name: "socks", Protocol: node.ProtocolSOCKS5, Server: "proxy.example", Port: 1080, Transport: node.Transport{Type: "tcp"}}
+	data, err := RenderClash([]node.Node{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "type: socks5") {
+		t.Fatalf("output does not contain SOCKS5 proxy: %s", data)
+	}
+}
+
 func TestRenderClashJSONPluginOptsRoundTrip(t *testing.T) {
 	value := map[string]any{"mode": "http", "host": "fake.example"}
 	encoded, _ := json.Marshal(value)
