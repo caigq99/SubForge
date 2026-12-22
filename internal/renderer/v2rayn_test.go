@@ -214,7 +214,12 @@ func TestRenderV2rayNRejectsUnrepresentableFieldsWithoutSecrets(t *testing.T) {
 		name   string
 		mutate func(*node.Node)
 	}{
-		{"udp", func(n *node.Node) { v := true; n.ProtocolOptions.UDP = &v }},
+		{"udp on non-SS", func(n *node.Node) {
+			v := true
+			n.Protocol = node.ProtocolVLESS
+			n.Auth.UUID = "11111111-1111-4111-8111-111111111111"
+			n.ProtocolOptions.UDP = &v
+		}},
 		{"flow on non-vless", func(n *node.Node) { n.Auth.Flow = "sensitive-flow" }},
 		{"plugin on non-ss", func(n *node.Node) {
 			n.Protocol = node.ProtocolTrojan

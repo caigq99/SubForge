@@ -93,7 +93,7 @@ func DecodeV2rayN(data []byte) ([]string, error) {
 
 func validateV2rayNFields(n node.Node) error {
 	bad := func(field string) error { return fmt.Errorf("%s cannot be represented for %s", field, n.Protocol) }
-	if n.ProtocolOptions.UDP != nil {
+	if n.ProtocolOptions.UDP != nil && n.Protocol != node.ProtocolSS {
 		return bad("udp")
 	}
 	if n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.Protocol == node.ProtocolSOCKS5 || n.Protocol == node.ProtocolHTTP {
@@ -132,6 +132,27 @@ func validateV2rayNFields(n node.Node) error {
 	return nil
 }
 
+func onlyHostHeader(headers map[string]string) bool {
+	for key := range headers {
+		if !strings.EqualFold(key, "Host") {
+			return false
+		}
+	}
+	return true
+}
+
+func transportHost(transport node.Transport) string {
+	if transport.Host != "" {
+		return transport.Host
+	}
+	for key, value := range transport.Headers {
+		if strings.EqualFold(key, "Host") {
+			return value
+		}
+	}
+	return ""
+}
+
 func v2raynLink(n node.Node) (string, error) {
 	bad := func(field string) (string, error) {
 		return "", fmt.Errorf("%s cannot be represented for %s", field, n.Protocol)
@@ -162,7 +183,12 @@ func v2raynLink(n node.Node) (string, error) {
 		u.User = url.User(userinfo)
 		if n.ProtocolOptions.Plugin != "" {
 			q.Set("plugin", pluginText(n.ProtocolOptions.Plugin, n.ProtocolOptions.PluginOpts))
+			u.Path = "/"
 		}
+		if n.ProtocolOptions.UDP != nil {
+			q.Set("udp", map[bool]string{true: "1", false: "0"}[*n.ProtocolOptions.UDP])
+		}
+
 	case node.ProtocolVMess:
 		if n.Auth.Flow != "" {
 			return bad("flow")
@@ -170,31 +196,33 @@ func v2raynLink(n node.Node) (string, error) {
 		if n.Transport.Type != "tcp" && n.Transport.Type != "ws" && n.Transport.Type != "grpc" && n.Transport.Type != "h2" {
 			return bad("transport")
 		}
-		if len(n.Transport.Headers) != 0 {
+		if !onlyHostHeader(n.Transport.Headers) {
 			return bad("headers")
 		}
 		if n.Transport.Type == "grpc" && n.Transport.Path != "" {
 			return bad("grpc path")
 		}
 		payload := struct {
-			V    string `json:"v"`
-			PS   string `json:"ps"`
-			Add  string `json:"add"`
-			Port int    `json:"port"`
-			ID   string `json:"id"`
-			AID  int    `json:"aid"`
-			Scy  string `json:"scy"`
-			Net  string `json:"net"`
-			Type string `json:"type,omitempty"`
-			Host string `json:"host,omitempty"`
-			Path string `json:"path,omitempty"`
-			TLS  string `json:"tls"`
-			SNI  string `json:"sni,omitempty"`
-			ALPN string `json:"alpn,omitempty"`
-			FP   string `json:"fp,omitempty"`
-		}{"2", n.Name, n.Server, n.Port, n.Auth.UUID, n.Auth.AlterID, n.Auth.Cipher, n.Transport.Type, "", n.Transport.Host, n.Transport.Path, map[bool]string{true: "tls", false: "none"}[n.TLS.Enabled], n.TLS.ServerName, strings.Join(n.TLS.ALPN, ","), n.TLS.Fingerprint}
+			V    string  `json:"v"`
+			PS   string  `json:"ps"`
+			Add  string  `json:"add"`
+			Port int     `json:"port"`
+			ID   string  `json:"id"`
+			AID  int     `json:"aid"`
+			Scy  string  `json:"scy"`
+			Net  string  `json:"net"`
+			Type *string `json:"type,omitempty"`
+			Host string  `json:"host,omitempty"`
+			Path string  `json:"path,omitempty"`
+			TLS  string  `json:"tls"`
+			SNI  string  `json:"sni,omitempty"`
+			ALPN string  `json:"alpn,omitempty"`
+			FP   string  `json:"fp,omitempty"`
+		}{"2", n.Name, n.Server, n.Port, n.Auth.UUID, n.Auth.AlterID, n.Auth.Cipher, n.Transport.Type, nil, transportHost(n.Transport), n.Transport.Path, map[bool]string{true: "tls", false: "none"}[n.TLS.Enabled], n.TLS.ServerName, strings.Join(n.TLS.ALPN, ","), n.TLS.Fingerprint}
 		if n.Transport.Type == "grpc" {
 			payload.Path = n.Transport.ServiceName
+			grpcType := "gun"
+			payload.Type = &grpcType
 		}
 		data, _ := json.Marshal(payload)
 		fragment := (&url.URL{Fragment: n.Name}).EscapedFragment()
@@ -202,7 +230,6 @@ func v2raynLink(n node.Node) (string, error) {
 	case node.ProtocolVLESS:
 		u.Scheme = "vless"
 		u.User = url.User(n.Auth.UUID)
-		q.Set("encryption", "none")
 		security := "none"
 		if n.TLS.Reality != nil {
 			security = "reality"
@@ -212,7 +239,7 @@ func v2raynLink(n node.Node) (string, error) {
 		q.Set("security", security)
 		set("type", n.Transport.Type)
 		set("flow", n.Auth.Flow)
-		set("host", n.Transport.Host)
+		set("host", transportHost(n.Transport))
 		set("path", n.Transport.Path)
 		set("serviceName", n.Transport.ServiceName)
 		setTLS()
@@ -228,7 +255,7 @@ func v2raynLink(n node.Node) (string, error) {
 		u.Scheme = "trojan"
 		u.User = url.User(n.Auth.Password)
 		set("type", n.Transport.Type)
-		set("host", n.Transport.Host)
+		set("host", transportHost(n.Transport))
 		set("path", n.Transport.Path)
 		set("serviceName", n.Transport.ServiceName)
 		setTLS()
@@ -247,7 +274,11 @@ func v2raynLink(n node.Node) (string, error) {
 	case node.ProtocolTUIC:
 		u.Scheme = "tuic"
 		u.User = url.UserPassword(n.Auth.UUID, n.Auth.Password)
-		setTLS()
+		set("sni", n.TLS.ServerName)
+		set("fp", n.TLS.Fingerprint)
+		if len(n.TLS.ALPN) > 0 {
+			set("alpn", strings.Join(n.TLS.ALPN, ","))
+		}
 		if n.TLS.Insecure {
 			q.Set("allow_insecure", "1")
 		}
@@ -307,6 +338,18 @@ func pluginText(name, opts string) string {
 			}
 			opts = strings.Join(parts, ";")
 		}
+	}
+	if name == "obfs" {
+		name = "simple-obfs"
+		parts := strings.Split(opts, ";")
+		for i, part := range parts {
+			if strings.HasPrefix(part, "mode=") {
+				parts[i] = "obfs=" + strings.TrimPrefix(part, "mode=")
+			} else if strings.HasPrefix(part, "host=") {
+				parts[i] = "obfs-host=" + strings.TrimPrefix(part, "host=")
+			}
+		}
+		opts = strings.Join(parts, ";")
 	}
 	if opts != "" {
 		return name + ";" + opts

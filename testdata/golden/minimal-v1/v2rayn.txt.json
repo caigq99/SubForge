@@ -20,6 +20,6 @@
     "Credentials are synthetic placeholders only; never use a real password, UUID, token, or subscription.",
     "The generated V2rayN file is standard Base64 of the original URI producer output and contains no live endpoint."
   ],
-  "generated_at_utc": "2026-12-22T04:20:24.165Z",
+  "generated_at_utc": "2026-12-22T04:46:35.685Z",
   "golden_file": "v2rayn.txt"
 }

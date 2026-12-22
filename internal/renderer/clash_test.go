@@ -138,7 +138,7 @@ func TestRenderClashProtocolMappings(t *testing.T) {
 		want  any
 	}{
 		{0, "plugin", "obfs-local"}, {0, "udp", false}, {1, "cipher", "auto"}, {1, "network", "ws"}, {1, "servername", "vmess-sni.example"}, {1, "skip-cert-verify", true}, {1, "client-fingerprint", "chrome"},
-		{2, "flow", "xtls-rprx-vision"}, {2, "network", "grpc"}, {2, "tls", true}, {3, "network", "h2"}, {3, "sni", "trojan-sni.example"}, {4, "obfs", "salamander"}, {4, "obfs-password", "fake-obfs-pass"}, {4, "tls", true}, {5, "congestion-controller", "bbr"}, {5, "tls", true}, {6, "sni", "http-sni.example"}, {6, "tls", true}, {6, "skip-cert-verify", true},
+		{2, "flow", "xtls-rprx-vision"}, {2, "network", "grpc"}, {2, "tls", true}, {3, "network", "h2"}, {3, "servername", "trojan-sni.example"}, {3, "tls", nil}, {4, "obfs", "salamander"}, {4, "obfs-password", "fake-obfs-pass"}, {4, "tls", true}, {5, "congestion-controller", "bbr"}, {5, "tls", true}, {6, "servername", "http-sni.example"}, {6, "tls", true}, {6, "skip-cert-verify", true},
 	}
 	for _, check := range checks {
 		if got := document.Proxies[check.index][check.key]; !reflect.DeepEqual(got, check.want) {

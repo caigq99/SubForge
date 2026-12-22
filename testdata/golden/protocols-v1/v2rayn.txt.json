@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "reference_backend_commit": "db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b",
+  "input_sample": {
+    "id": "protocols-mvp",
+    "version": "1",
+    "file": "sample.json"
+  },
+  "producer": {
+    "name": "URI (V2rayN)",
+    "parameters": {
+      "type": "external",
+      "options": {},
+      "encoding": "base64"
+    }
+  },
+  "redaction_rules": [
+    "All sample node server, SNI, Host, address, and URL values must be example.com/example.net/example.org/example.invalid names.",
+    "IPv4 and IPv6 literals are forbidden in samples, including private and loopback addresses.",
+    "Credentials are synthetic placeholders only; never use a real password, UUID, token, or subscription.",
+    "The generated V2rayN file is standard Base64 of the original URI producer output and contains no live endpoint."
+  ],
+  "generated_at_utc": "2026-12-22T04:43:40.698Z",
+  "golden_file": "v2rayn.txt"
+}

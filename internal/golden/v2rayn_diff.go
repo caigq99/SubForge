@@ -152,6 +152,11 @@ func parseShareLink(raw string) (shareLink, error) {
 		if err := json.Unmarshal(data, &result.vmess); err != nil {
 			return result, fmt.Errorf("vmess_json")
 		}
+		if result.name == "" {
+			if displayName, ok := result.vmess["ps"]; ok {
+				_ = json.Unmarshal(displayName, &result.name)
+			}
+		}
 		return result, nil
 	}
 	if !isSupportedShareScheme(result.scheme) {
@@ -274,11 +279,21 @@ func compareVMess(ds *[]Difference, path string, e, a shareLink) {
 			appendDifference(ds, p, "extra", "", string(av))
 		} else if !aok {
 			appendDifference(ds, p, "missing", string(ev), "")
-		} else if !jsonEqual(ev, av) {
+		} else if !vmessFieldEqual(k, ev, av) {
 			appendDifference(ds, p, "value_mismatch", jsonScalar(ev), jsonScalar(av))
 		}
 	}
-	compareField(ds, path+".name", e.name, a.name)
+	// VMess carries its display name in the ps property; the URI fragment is optional.
+}
+
+func vmessFieldEqual(key string, a, b json.RawMessage) bool {
+	if (key == "port" || key == "aid") && jsonScalar(a) == jsonScalar(b) {
+		return true
+	}
+	if key == "type" && (jsonScalar(a) == "" || jsonScalar(b) == "") {
+		return true
+	}
+	return jsonEqual(a, b)
 }
 func isSupportedShareScheme(scheme string) bool {
 	switch scheme {

@@ -78,7 +78,7 @@ func TestRenderTargetErrorsAndAtomicFailure(t *testing.T) {
 		t.Fatalf("Render error = %v", err)
 	}
 	udp := true
-	nodes := append(producerFixtures(), node.Node{Name: "udp-node", Protocol: node.ProtocolSS, Server: "udp.example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-udp-password"}, ProtocolOptions: node.ProtocolOptions{UDP: &udp}})
+	nodes := append(producerFixtures(), node.Node{Name: "udp-node", Protocol: node.ProtocolVLESS, Server: "udp.example", Port: 8388, Auth: node.Auth{UUID: "11111111-1111-4111-8111-111111111111"}, ProtocolOptions: node.ProtocolOptions{UDP: &udp}})
 	outputs, err := RenderAll(nodes)
 	if outputs != nil {
 		t.Fatalf("partial outputs returned on failure: %#v", outputs)

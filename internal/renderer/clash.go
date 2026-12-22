@@ -74,7 +74,7 @@ func clashProxy(n node.Node) (*yaml.Node, error) {
 		fields = appendProtocolOptions(fields, n)
 	case node.ProtocolVMess, node.ProtocolVLESS:
 		fields = append(fields, scalarNode("uuid"), scalarNode(n.Auth.UUID))
-		if n.Protocol == node.ProtocolVMess && n.Auth.AlterID != 0 {
+		if n.Protocol == node.ProtocolVMess {
 			fields = append(fields, scalarNode("alterId"), integerNode(n.Auth.AlterID))
 		}
 		if n.Auth.Cipher != "" {
@@ -158,12 +158,12 @@ func appendTLSFields(fields []*yaml.Node, n node.Node) []*yaml.Node {
 	if n.Protocol == node.ProtocolHTTP && !n.TLS.Enabled {
 		return fields
 	}
-	if n.TLS.Enabled || n.Protocol == node.ProtocolTrojan || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.TLS.Reality != nil {
+	if n.TLS.Enabled && n.Protocol != node.ProtocolTrojan || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.TLS.Reality != nil {
 		fields = append(fields, scalarNode("tls"), boolNode(true))
 	}
 	if n.TLS.ServerName != "" {
 		key := "sni"
-		if n.Protocol == node.ProtocolVMess || n.Protocol == node.ProtocolVLESS {
+		if n.Protocol == node.ProtocolVMess || n.Protocol == node.ProtocolVLESS || n.Protocol == node.ProtocolTrojan || n.Protocol == node.ProtocolHTTP {
 			key = "servername"
 		}
 		fields = append(fields, scalarNode(key), scalarNode(n.TLS.ServerName))
@@ -354,7 +354,7 @@ func validateClashFields(n node.Node) error {
 	if typ != "" && typ != "tcp" && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC || n.Protocol == node.ProtocolSOCKS5 || n.Protocol == node.ProtocolHTTP) {
 		return bad("transport")
 	}
-	if hasTransport && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC) {
+	if hasTransport && typ != "tcp" && (n.Protocol == node.ProtocolSS || n.Protocol == node.ProtocolHysteria2 || n.Protocol == node.ProtocolTUIC) {
 		if typ == "" || typ == "tcp" {
 			return bad("transport fields")
 		}
