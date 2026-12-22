@@ -86,16 +86,19 @@ func TestHealthMethodNotAllowed(t *testing.T) {
 	}
 }
 
-func TestHealthRootBehaviorUnchanged(t *testing.T) {
+func TestRootServesEmbeddedFrontend(t *testing.T) {
 	recorder := request(t, NewHandler("test-version"), http.MethodGet, "/")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
 	}
-	if got, want := recorder.Header().Get("Content-Type"), "text/plain; charset=utf-8"; got != want {
-		t.Fatalf("Content-Type = %q, want %q", got, want)
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("Content-Type = %q, want HTML", got)
 	}
-	if got, want := recorder.Body.String(), "SubForge\nVersion: test-version\n"; got != want {
-		t.Fatalf("body = %q, want %q", got, want)
+	if !strings.Contains(recorder.Body.String(), "SubForge") {
+		t.Fatalf("body does not contain the frontend: %q", recorder.Body.String())
+	}
+	if got, want := recorder.Header().Get("Cache-Control"), "no-cache"; got != want {
+		t.Fatalf("Cache-Control = %q, want %q", got, want)
 	}
 }
 

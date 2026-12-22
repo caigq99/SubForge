@@ -66,15 +66,7 @@ func NewHandlerWithDepsAndAuth(version string, checks map[string]ReadinessCheck,
 	mux.Handle("/api/collections/", collectionRoutes(db, builder))
 	mux.Handle("/api/files", fileRoutes(db, builder))
 	mux.Handle("/api/files/", fileRoutes(db, builder))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = fmt.Fprintf(w, "SubForge\nVersion: %s\n", version)
-	})
+	mux.Handle("/", staticHandler())
 	return authenticate(mux, auth)
 }
 
