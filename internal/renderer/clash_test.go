@@ -2,11 +2,13 @@ package renderer
 
 import (
 	"bytes"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/caigq99/SubForge/internal/node"
+	"github.com/caigq99/SubForge/internal/parser"
 	"gopkg.in/yaml.v3"
 )
 
@@ -106,5 +108,168 @@ func TestRenderClashInvalidNodeError(t *testing.T) {
 	_, err = RenderClash(unknown)
 	if err == nil || !strings.Contains(err.Error(), "node 0") || !strings.Contains(err.Error(), "unsupported protocol") {
 		t.Fatalf("unknown protocol error = %v", err)
+	}
+}
+
+func TestRenderClashProtocolMappings(t *testing.T) {
+	udpFalse := false
+	nodes := []node.Node{
+		{Name: "ss", Protocol: node.ProtocolSS, Server: "ss.example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-ss-pass"}, ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: `{"mode":"websocket"}`, UDP: &udpFalse}},
+		{Name: "vmess", Protocol: node.ProtocolVMess, Server: "vmess.example", Port: 443, Auth: node.Auth{UUID: "11111111-1111-4111-8111-111111111111", Cipher: "auto", AlterID: 1}, TLS: node.TLS{Enabled: true, ServerName: "vmess-sni.example", Insecure: true, ALPN: []string{"h2", "http/1.1"}, Fingerprint: "chrome"}, Transport: node.Transport{Type: "ws", Path: "/vmess", Headers: map[string]string{"Host": "cdn.example"}}},
+		{Name: "vless", Protocol: node.ProtocolVLESS, Server: "vless.example", Port: 443, Auth: node.Auth{UUID: "22222222-2222-4222-8222-222222222222", Flow: "xtls-rprx-vision"}, TLS: node.TLS{Enabled: true, ServerName: "vless-sni.example", Reality: &node.Reality{PublicKey: "fake-public-key", ShortID: "0011", SpiderX: "/"}}, Transport: node.Transport{Type: "grpc", ServiceName: "vless-service"}},
+		{Name: "trojan", Protocol: node.ProtocolTrojan, Server: "trojan.example", Port: 443, Auth: node.Auth{Password: "fake-trojan-pass"}, TLS: node.TLS{Enabled: true, ServerName: "trojan-sni.example"}, Transport: node.Transport{Type: "h2", Host: "h2.example", Path: "/trojan"}},
+		{Name: "hysteria2", Protocol: node.ProtocolHysteria2, Server: "hy.example", Port: 443, Auth: node.Auth{Password: "fake-hy-pass"}, ProtocolOptions: node.ProtocolOptions{Obfs: "salamander", ObfsPassword: "fake-obfs-pass"}},
+		{Name: "tuic", Protocol: node.ProtocolTUIC, Server: "tuic.example", Port: 443, Auth: node.Auth{UUID: "33333333-3333-4333-8333-333333333333", Password: "fake-tuic-pass"}, ProtocolOptions: node.ProtocolOptions{CongestionControl: "bbr"}},
+		{Name: "http", Protocol: node.ProtocolHTTP, Server: "http.example", Port: 443, Auth: node.Auth{Username: "fake-user", Password: "fake-http-pass"}, TLS: node.TLS{Enabled: true, ServerName: "http-sni.example", Insecure: true, ALPN: []string{"http/1.1"}, Fingerprint: "firefox"}},
+	}
+	data, err := RenderClash(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	checks := []struct {
+		index int
+		key   string
+		want  any
+	}{
+		{0, "plugin", "obfs-local"}, {0, "udp", false}, {1, "cipher", "auto"}, {1, "network", "ws"}, {1, "servername", "vmess-sni.example"}, {1, "skip-cert-verify", true}, {1, "client-fingerprint", "chrome"},
+		{2, "flow", "xtls-rprx-vision"}, {2, "network", "grpc"}, {2, "tls", true}, {3, "network", "h2"}, {3, "sni", "trojan-sni.example"}, {4, "obfs", "salamander"}, {4, "obfs-password", "fake-obfs-pass"}, {4, "tls", true}, {5, "congestion-controller", "bbr"}, {5, "tls", true}, {6, "sni", "http-sni.example"}, {6, "tls", true}, {6, "skip-cert-verify", true},
+	}
+	for _, check := range checks {
+		if got := document.Proxies[check.index][check.key]; !reflect.DeepEqual(got, check.want) {
+			t.Errorf("proxy %d %s = %#v, want %#v", check.index, check.key, got, check.want)
+		}
+	}
+	if got := document.Proxies[0]["plugin-opts"]; !reflect.DeepEqual(got, map[string]any{"mode": "websocket"}) {
+		t.Errorf("plugin-opts = %#v, want mapping", got)
+	}
+	if got := document.Proxies[1]["ws-opts"].(map[string]any)["headers"]; !reflect.DeepEqual(got, map[string]any{"Host": "cdn.example"}) {
+		t.Errorf("ws headers = %#v", got)
+	}
+	if got := document.Proxies[3]["h2-opts"]; !reflect.DeepEqual(got, map[string]any{"host": "h2.example", "path": "/trojan"}) {
+		t.Errorf("h2 opts = %#v", got)
+	}
+}
+
+func TestRenderClashTransportMappings(t *testing.T) {
+	base := node.Node{Name: "transport", Protocol: node.ProtocolVMess, Server: "example", Port: 443, Auth: node.Auth{UUID: "11111111-1111-4111-8111-111111111111"}}
+	tests := []struct {
+		name      string
+		transport node.Transport
+		keys      []string
+	}{
+		{"ws", node.Transport{Type: "ws", Path: "/ws", Host: "cdn.example"}, []string{"network", "ws-opts"}},
+		{"httpupgrade", node.Transport{Type: "httpupgrade", Path: "/upgrade", Headers: map[string]string{"X-Test": "fake"}}, []string{"network", "ws-opts"}},
+		{"h2", node.Transport{Type: "h2", Host: "h2.example", Path: "/h2"}, []string{"network", "h2-opts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n := base
+			n.Transport = tt.transport
+			data, err := RenderClash([]node.Node{n})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Proxies []map[string]any `yaml:"proxies"`
+			}
+			if err := yaml.Unmarshal(data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range tt.keys {
+				if _, ok := doc.Proxies[0][key]; !ok {
+					t.Errorf("missing %s", key)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderClashRoundTrip(t *testing.T) {
+	udp := true
+	input := []node.Node{
+		{Name: "SS", Protocol: node.ProtocolSS, Server: "SS.EXAMPLE", Port: 8388, Auth: node.Auth{Cipher: "AES-128-GCM", Password: "fake-pass"}, ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: `{"mode":"http"}`, UDP: &udp}},
+		{Name: "VLESS", Protocol: node.ProtocolVLESS, Server: "VLESS.EXAMPLE", Port: 443, Auth: node.Auth{UUID: "44444444-4444-4444-8444-444444444444", Flow: "xtls-rprx-vision"}, TLS: node.TLS{Enabled: true, ServerName: "sni.example", Reality: &node.Reality{PublicKey: "fake-pk", ShortID: "abcd"}}, Transport: node.Transport{Type: "ws", Path: "/", Headers: map[string]string{"Host": "cdn.example"}}},
+		{Name: "HY2", Protocol: node.ProtocolHysteria2, Server: "HY2.EXAMPLE", Port: 443, Auth: node.Auth{Password: "fake-hy-pass"}, ProtocolOptions: node.ProtocolOptions{Obfs: "salamander", ObfsPassword: "fake-obfs"}},
+		{Name: "TUIC", Protocol: node.ProtocolTUIC, Server: "TUIC.EXAMPLE", Port: 443, Auth: node.Auth{UUID: "55555555-5555-4555-8555-555555555555", Password: "fake-tuic"}, ProtocolOptions: node.ProtocolOptions{CongestionControl: "cubic"}},
+	}
+	normalized := make([]node.Node, len(input))
+	for i := range input {
+		var err error
+		normalized[i], err = input[i].Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := RenderClash(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parser.NewDefault().ParseText(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, normalized) {
+		t.Fatalf("round trip mismatch:\n got  %#v\n want %#v", got, normalized)
+	}
+}
+
+func TestRenderClashUnrepresentableFields(t *testing.T) {
+	valid := node.Node{Name: "bad", Protocol: node.ProtocolVMess, Server: "example", Port: 443, Auth: node.Auth{UUID: "66666666-6666-4666-8666-666666666666", Password: "fake-secret"}}
+	tests := []struct {
+		name   string
+		mutate func(*node.Node)
+		want   string
+	}{
+		{"flow", func(n *node.Node) { n.Auth.Flow = "xtls-rprx-vision" }, "flow"}, {"plugin", func(n *node.Node) { n.ProtocolOptions.Plugin = "obfs-local" }, "plugin"}, {"plugin opts without plugin", func(n *node.Node) {
+			n.Protocol = node.ProtocolSS
+			n.Auth.Cipher = "aes-128-gcm"
+			n.ProtocolOptions.PluginOpts = "mode=http"
+		}, "plugin-opts"}, {"obfs", func(n *node.Node) { n.ProtocolOptions.Obfs = "salamander" }, "obfs"}, {"congestion", func(n *node.Node) { n.ProtocolOptions.CongestionControl = "bbr" }, "congestion-controller"}, {"transport on hysteria", func(n *node.Node) {
+			n.Protocol = node.ProtocolHysteria2
+			n.Auth.Password = "fake-secret"
+			n.Transport.Type = "ws"
+		}, "transport"}, {"TLS on ss", func(n *node.Node) { n.Protocol = node.ProtocolSS; n.Auth.Cipher = "aes-128-gcm"; n.TLS.Enabled = true }, "TLS"}, {"headers on grpc", func(n *node.Node) {
+			n.Transport.Type = "grpc"
+			n.Transport.ServiceName = "svc"
+			n.Transport.Headers = map[string]string{"X-Test": "fake"}
+		}, "headers"}, {"service on ws", func(n *node.Node) { n.Transport.Type = "ws"; n.Transport.ServiceName = "svc" }, "serviceName"}, {"host on tcp", func(n *node.Node) { n.Transport.Type = "tcp"; n.Transport.Host = "fake-host" }, "host"}, {"path on tcp", func(n *node.Node) { n.Transport.Type = "tcp"; n.Transport.Path = "/not-expressible" }, "transport fields"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n := valid
+			tt.mutate(&n)
+			_, err := RenderClash([]node.Node{n})
+			if err == nil || !strings.Contains(err.Error(), "node 0") || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want node 0 and %q", err, tt.want)
+			}
+			if strings.Contains(err.Error(), "fake-secret") || strings.Contains(err.Error(), "fake-host") {
+				t.Fatalf("error leaked credential/value: %v", err)
+			}
+		})
+	}
+}
+
+func TestRenderClashJSONPluginOptsRoundTrip(t *testing.T) {
+	value := map[string]any{"mode": "http", "host": "fake.example"}
+	encoded, _ := json.Marshal(value)
+	n := node.Node{Name: "ss", Protocol: node.ProtocolSS, Server: "example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-pass"}, ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: string(encoded)}}
+	data, err := RenderClash([]node.Node{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Proxies[0]["plugin-opts"].(map[string]any); !ok {
+		t.Fatalf("plugin-opts = %#v, want mapping", doc.Proxies[0]["plugin-opts"])
 	}
 }

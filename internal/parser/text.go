@@ -211,6 +211,10 @@ func clashNode(entry map[string]any) (node.Node, error) {
 		n.Name = server + ":" + strconv.Itoa(port)
 	}
 	setCommonTLS(&n, entry)
+	if raw, ok := entry["udp"]; ok {
+		udp := anyBool(raw)
+		n.ProtocolOptions.UDP = &udp
+	}
 	switch n.Protocol {
 	case node.ProtocolSS:
 		n.Auth.Cipher, n.Auth.Password = anyString(entry["cipher"]), anyString(entry["password"])
@@ -288,7 +292,7 @@ func preserveClashExtensions(n *node.Node, entry map[string]any) {
 		"tls": true, "servername": true, "sni": true, "skip-cert-verify": true, "alpn": true,
 		"client-fingerprint": true, "reality-opts": true, "ws-opts": true, "grpc-opts": true,
 		"h2-opts": true, "http-opts": true, "flow": true, "obfs": true, "obfs-password": true,
-		"congestion-controller": true, "username": true,
+		"congestion-controller": true, "username": true, "udp": true,
 	}
 	for key, value := range entry {
 		if !known[key] {
