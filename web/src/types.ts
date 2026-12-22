@@ -49,3 +49,15 @@ export interface CollectionOperator {
   params?: unknown
   [key: string]: unknown
 }
+
+export interface ShareToken {
+  id: number
+  collectionId: number
+  createdAt: string
+  expiresAt: string | null
+  revokedAt: string | null
+}
+
+export interface CreatedShareToken extends ShareToken {
+  token: string
+}

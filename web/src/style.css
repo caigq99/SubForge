@@ -184,3 +184,22 @@ h1 { margin: 12px 0 8px; font-size: 25px; line-height: 1.25; font-weight: 650; }
 .pipeline-raw { max-height: 220px; overflow: auto; padding: 9px; background: rgb(108 122 124 / 8%); font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pipeline-fields .secondary-button { align-self: flex-start; min-height: 32px; }
 @media (max-width: 640px) { .pipeline-add { grid-template-columns: 1fr; } .pipeline-rule, .pipeline-key { grid-template-columns: 68px minmax(0, 1fr); } }
+
+.token-toolbar, .token-create { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 12px; margin: 20px 0; max-width: 760px; }
+.token-toolbar label, .token-create > label { color: #526163; font-size: 12px; font-weight: 600; }
+.token-toolbar select, .token-create input { min-width: 0; min-height: 38px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: inherit; }
+.token-create > div { display: flex; gap: 9px; }
+.token-create input { flex: 1; }
+.token-create > label span { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.one-time-panel { max-width: 900px; margin: 20px 0; padding: 16px; border: 1px solid #a9cec2; border-radius: 4px; background: #f0f8f4; }
+.one-time-panel > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.one-time-panel h2 { margin: 0; font-size: 15px; }
+.one-time-panel p { margin: 5px 0 0; color: #596a65; font-size: 12px; }
+.token-link { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 8px 0; border-top: 1px solid #cfe1da; }
+.token-link label { color: #526163; font-size: 11px; }
+.token-link code { min-width: 0; overflow-wrap: anywhere; color: #183d35; font-size: 11px; }
+.token-status { display: inline-block; padding: 4px 7px; border-radius: 3px; font-size: 10px; }
+.token-有效 { background: #e3f2e9; color: #276442; } .token-已过期 { background: #f5efdc; color: #796022; } .token-已撤销 { background: #f4e7e5; color: #8b4540; }
+.token-empty { margin-top: 12px; }
+@media (max-width: 640px) { .token-toolbar, .token-create { grid-template-columns: 1fr; gap: 6px; } .token-create > div { flex-direction: column; } .token-link { grid-template-columns: 1fr auto; } .token-link code { grid-column: 1 / -1; grid-row: 2; } }
+@media (prefers-color-scheme: dark) { .token-toolbar label, .token-create > label, .token-link label { color: #c5d0ce; } .one-time-panel { background: #20352a; border-color: #375b45; } .one-time-panel p, .token-link code { color: #b5d7c8; } .token-有效 { background: #284434; color: #a9d5b8; } .token-已过期 { background: #403b2a; color: #dfcc8f; } .token-已撤销 { background: #3a2828; color: #eeaaa5; } }
