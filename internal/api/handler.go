@@ -8,8 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
+
+	"github.com/caigq99/SubForge/internal/build"
 )
+
+// mutationMu covers each configuration write and its synchronous rebuild.
+var mutationMu sync.Mutex
 
 const readinessCheckTimeout = 2 * time.Second
 
@@ -39,12 +45,13 @@ func NewHandlerWithDeps(version string, checks map[string]ReadinessCheck, db *sq
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", readinessHandler(checkers, checkNames))
-	mux.Handle("/api/subscriptions", subscriptionRoutes(db))
-	mux.Handle("/api/subscriptions/", subscriptionRoutes(db))
-	mux.Handle("/api/collections", collectionRoutes(db))
-	mux.Handle("/api/collections/", collectionRoutes(db))
-	mux.Handle("/api/files", fileRoutes(db))
-	mux.Handle("/api/files/", fileRoutes(db))
+	builder := build.New(db)
+	mux.Handle("/api/subscriptions", subscriptionRoutes(db, builder))
+	mux.Handle("/api/subscriptions/", subscriptionRoutes(db, builder))
+	mux.Handle("/api/collections", collectionRoutes(db, builder))
+	mux.Handle("/api/collections/", collectionRoutes(db, builder))
+	mux.Handle("/api/files", fileRoutes(db, builder))
+	mux.Handle("/api/files/", fileRoutes(db, builder))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

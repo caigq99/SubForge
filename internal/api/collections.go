@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/caigq99/SubForge/internal/build"
 	"github.com/caigq99/SubForge/internal/operator"
 	"github.com/caigq99/SubForge/internal/storage"
 )
@@ -53,7 +55,7 @@ func (q collectionRequest) toStorage() storage.Collection {
 	return storage.Collection{Name: q.Name, Config: q.Config, Sources: sources}
 }
 
-func collectionRoutes(db *sql.DB) http.Handler {
+func collectionRoutes(db *sql.DB, builder *build.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if db == nil {
 			writeAPIError(w, 503, "unavailable", "collection storage is unavailable", "")
@@ -73,10 +75,15 @@ func collectionRoutes(db *sql.DB) http.Handler {
 				if !ok {
 					return
 				}
+				mutationMu.Lock()
+				defer mutationMu.Unlock()
 				created, err := storage.CreateCollection(r.Context(), db, req.toStorage())
 				if err != nil {
 					writeResourceStorageError(w, err, "collection")
 					return
+				}
+				if err := builder.Build(r.Context(), created.ID); err != nil {
+					slog.Warn("collection snapshot rebuild failed", "collection_id", created.ID, "error", err)
 				}
 				writeJSON(w, 201, created)
 			default:
@@ -107,13 +114,20 @@ func collectionRoutes(db *sql.DB) http.Handler {
 			if !ok {
 				return
 			}
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
 			updated, err := storage.UpdateCollection(r.Context(), db, id, req.toStorage())
 			if err != nil {
 				writeResourceStorageError(w, err, "collection")
 				return
 			}
+			if err := builder.Build(r.Context(), id); err != nil {
+				slog.Warn("collection snapshot rebuild failed", "collection_id", id, "error", err)
+			}
 			writeJSON(w, 200, updated)
 		case http.MethodDelete:
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
 			if err := storage.DeleteCollection(r.Context(), db, id); err != nil {
 				writeResourceStorageError(w, err, "collection")
 				return

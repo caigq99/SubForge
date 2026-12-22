@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/caigq99/SubForge/internal/build"
 	"github.com/caigq99/SubForge/internal/storage"
 )
 
@@ -36,7 +37,7 @@ func writeAPIError(w http.ResponseWriter, status int, code, message, field strin
 	writeJSON(w, status, apiError{apiErrorDetail{code, message, field}})
 }
 
-func subscriptionRoutes(db *sql.DB) http.Handler {
+func subscriptionRoutes(db *sql.DB, builder *build.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if db == nil {
 			writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "subscription storage is unavailable", "")
@@ -57,6 +58,8 @@ func subscriptionRoutes(db *sql.DB) http.Handler {
 					return
 				}
 				s := req.toStorage(true)
+				mutationMu.Lock()
+				defer mutationMu.Unlock()
 				created, err := storage.CreateSubscription(r.Context(), db, s)
 				if err != nil {
 					writeStorageError(w, err)
@@ -91,6 +94,13 @@ func subscriptionRoutes(db *sql.DB) http.Handler {
 			if !decodeSubscriptionRequest(w, r, &req) {
 				return
 			}
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
+			ids, err := affectedCollections(r.Context(), db, "subscription", id)
+			if err != nil {
+				writeStorageError(w, err)
+				return
+			}
 			current, err := storage.GetSubscription(r.Context(), db, id)
 			if err != nil {
 				writeStorageError(w, err)
@@ -106,12 +116,21 @@ func subscriptionRoutes(db *sql.DB) http.Handler {
 				return
 			}
 			updated.CreatedAt = current.CreatedAt
+			rebuildCollections(r.Context(), builder, ids)
 			writeJSON(w, 200, updated)
 		case http.MethodDelete:
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
+			ids, err := affectedCollections(r.Context(), db, "subscription", id)
+			if err != nil {
+				writeStorageError(w, err)
+				return
+			}
 			if err := storage.DeleteSubscription(r.Context(), db, id); err != nil {
 				writeStorageError(w, err)
 				return
 			}
+			rebuildCollections(r.Context(), builder, ids)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			methodNotAllowed(w)

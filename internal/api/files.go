@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/caigq99/SubForge/internal/build"
 	"github.com/caigq99/SubForge/internal/storage"
 )
 
@@ -29,7 +30,7 @@ func (q fileRequest) toStorage() storage.File {
 	return storage.File{Name: q.Name, Content: *q.Content}
 }
 
-func fileRoutes(db *sql.DB) http.Handler {
+func fileRoutes(db *sql.DB, builder *build.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if db == nil {
 			writeAPIError(w, http.StatusServiceUnavailable, "unavailable", "file storage is unavailable", "")
@@ -49,6 +50,8 @@ func fileRoutes(db *sql.DB) http.Handler {
 				if !decodeFileRequest(w, r, &req) {
 					return
 				}
+				mutationMu.Lock()
+				defer mutationMu.Unlock()
 				created, err := storage.CreateFile(r.Context(), db, req.toStorage())
 				if err != nil {
 					writeResourceStorageError(w, err, "file")
@@ -83,17 +86,33 @@ func fileRoutes(db *sql.DB) http.Handler {
 			if !decodeFileRequest(w, r, &req) {
 				return
 			}
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
+			ids, err := affectedCollections(r.Context(), db, "file", id)
+			if err != nil {
+				writeResourceStorageError(w, err, "file")
+				return
+			}
 			updated, err := storage.UpdateFile(r.Context(), db, id, req.toStorage())
 			if err != nil {
 				writeResourceStorageError(w, err, "file")
 				return
 			}
+			rebuildCollections(r.Context(), builder, ids)
 			writeJSON(w, http.StatusOK, updated)
 		case http.MethodDelete:
+			mutationMu.Lock()
+			defer mutationMu.Unlock()
+			ids, err := affectedCollections(r.Context(), db, "file", id)
+			if err != nil {
+				writeResourceStorageError(w, err, "file")
+				return
+			}
 			if err := storage.DeleteFile(r.Context(), db, id); err != nil {
 				writeResourceStorageError(w, err, "file")
 				return
 			}
+			rebuildCollections(r.Context(), builder, ids)
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			methodNotAllowed(w)
