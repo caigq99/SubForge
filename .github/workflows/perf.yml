@@ -1,0 +1,39 @@
+name: Performance benchmark
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - name: Run benchmark with two CPU workers
+        env:
+          GOMAXPROCS: "2"
+          GOMEMLIMIT: 1GiB
+        run: taskset -c 0,1 go run ./scripts/perf -output perf-report.json
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-performance-report
+          path: perf-report.json
+          if-no-files-found: warn
+          retention-days: 90
