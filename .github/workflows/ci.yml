@@ -1,5 +1,3 @@
-# Move this file to .github/workflows/ci.yml once a token with workflow scope
-# is available. Until then, CI is not active.
 name: CI
 
 on:
