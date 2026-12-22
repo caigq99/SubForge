@@ -92,7 +92,15 @@ func collectionRoutes(db *sql.DB, builder *build.Service) http.Handler {
 			return
 		}
 		idText := strings.TrimPrefix(r.URL.Path, "/api/collections/")
-		if idText == r.URL.Path || strings.Contains(idText, "/") {
+		if idText == r.URL.Path {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.Contains(idText, "/output/") {
+			collectionOutputHandler(db, idText).ServeHTTP(w, r)
+			return
+		}
+		if strings.Contains(idText, "/") {
 			http.NotFound(w, r)
 			return
 		}
