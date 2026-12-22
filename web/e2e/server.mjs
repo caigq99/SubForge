@@ -13,8 +13,8 @@ const run = (command, args) => {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 run('go', ['build', '-o', binary, './cmd/subforge'])
-run('go', ['run', './web/e2e/seed.go', dataDir])
-const server = spawn(binary, [], { cwd: root, stdio: 'inherit', env: { ...process.env, SUBFORGE_LISTEN: `127.0.0.1:${port}`, SUBFORGE_DATA_DIR: dataDir, SUBFORGE_COOKIE_SECURE: 'false' } })
+if (process.env.E2E_CLEAN !== 'true') run('go', ['run', './web/e2e/seed.go', dataDir])
+const server = spawn(binary, [], { cwd: root, stdio: 'inherit', env: { ...process.env, SUBFORGE_LISTEN: `127.0.0.1:${port}`, SUBFORGE_DATA_DIR: dataDir, SUBFORGE_COOKIE_SECURE: 'false', SUBFORGE_ADMIN_PASSWORD: 'e2e-admin-password' } })
 const shutdown = () => { server.kill('SIGTERM'); void rm(temp, { recursive: true, force: true }) }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)

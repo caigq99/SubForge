@@ -16,12 +16,12 @@ const (
 
 // Config contains the settings needed to start SubForge.
 type Config struct {
-	ListenAddr        string
-	DataDir           string
-	LogLevel          string
-	AdminPasswordHash string
-	BasePath          string
-	SecureCookies     bool
+	ListenAddr             string
+	DataDir                string
+	LogLevel               string
+	AdminBootstrapPassword string
+	BasePath               string
+	SecureCookies          bool
 }
 
 // Load reads configuration from the environment and validates it.
@@ -41,11 +41,12 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("config SecureCookies: %w", err)
 	}
 	cfg := &Config{
-		ListenAddr:    listenAddr,
-		DataDir:       defaultOrEnv("SUBFORGE_DATA_DIR", defaultDataDir),
-		LogLevel:      defaultOrEnv("SUBFORGE_LOG_LEVEL", defaultLogLevel),
-		BasePath:      os.Getenv("SUBFORGE_BASE_PATH"),
-		SecureCookies: secureCookies,
+		ListenAddr:             listenAddr,
+		DataDir:                defaultOrEnv("SUBFORGE_DATA_DIR", defaultDataDir),
+		LogLevel:               defaultOrEnv("SUBFORGE_LOG_LEVEL", defaultLogLevel),
+		BasePath:               os.Getenv("SUBFORGE_BASE_PATH"),
+		SecureCookies:          secureCookies,
+		AdminBootstrapPassword: os.Getenv("SUBFORGE_ADMIN_PASSWORD"),
 	}
 
 	if err := validateListenAddr(cfg.ListenAddr); err != nil {

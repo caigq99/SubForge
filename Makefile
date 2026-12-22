@@ -1,4 +1,4 @@
-.PHONY: build test run
+.PHONY: build test run acceptance
 
 build:
 	go build -o bin/subforge ./cmd/subforge
@@ -8,3 +8,6 @@ test:
 
 run:
 	go run ./cmd/subforge
+
+acceptance:
+	./scripts/acceptance.sh

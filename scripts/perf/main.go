@@ -183,7 +183,7 @@ func startupSamples(binary, root string) ([]float64, error) {
 			return nil, err
 		}
 		cmd := exec.Command(binary)
-		cmd.Env = append(os.Environ(), "SUBFORGE_LISTEN=127.0.0.1:"+strconv.Itoa(port), "SUBFORGE_DATA_DIR="+dir, "SUBFORGE_COOKIE_SECURE=false", "SUBFORGE_LOG_LEVEL=error")
+		cmd.Env = append(os.Environ(), "SUBFORGE_LISTEN=127.0.0.1:"+strconv.Itoa(port), "SUBFORGE_DATA_DIR="+dir, "SUBFORGE_COOKIE_SECURE=false", "SUBFORGE_LOG_LEVEL=error", "SUBFORGE_ADMIN_PASSWORD=benchmark-only-password")
 		begin := time.Now()
 		if err := cmd.Start(); err != nil {
 			return nil, err
@@ -227,7 +227,7 @@ func idleRSS(binary, root string) (float64, error) {
 	dir := filepath.Join(root, "rss")
 	_ = os.Mkdir(dir, 0o755)
 	cmd := exec.Command(binary)
-	cmd.Env = append(os.Environ(), "SUBFORGE_LISTEN=127.0.0.1:"+strconv.Itoa(port), "SUBFORGE_DATA_DIR="+dir, "SUBFORGE_COOKIE_SECURE=false", "SUBFORGE_LOG_LEVEL=error")
+	cmd.Env = append(os.Environ(), "SUBFORGE_LISTEN=127.0.0.1:"+strconv.Itoa(port), "SUBFORGE_DATA_DIR="+dir, "SUBFORGE_COOKIE_SECURE=false", "SUBFORGE_LOG_LEVEL=error", "SUBFORGE_ADMIN_PASSWORD=benchmark-only-password")
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}

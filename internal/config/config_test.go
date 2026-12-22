@@ -10,6 +10,7 @@ func TestConfigDefaults(t *testing.T) {
 	t.Setenv("SUBFORGE_DATA_DIR", "")
 	t.Setenv("SUBFORGE_LOG_LEVEL", "")
 	t.Setenv("SUBFORGE_BASE_PATH", "")
+	t.Setenv("SUBFORGE_ADMIN_PASSWORD", "")
 	t.Setenv("PORT", "")
 
 	cfg, err := Load()
@@ -26,6 +27,9 @@ func TestConfigDefaults(t *testing.T) {
 	if cfg.LogLevel != "info" {
 		t.Errorf("LogLevel = %q, want %q", cfg.LogLevel, "info")
 	}
+	if cfg.AdminBootstrapPassword != "" {
+		t.Errorf("AdminBootstrapPassword = %q, want empty", cfg.AdminBootstrapPassword)
+	}
 	if cfg.BasePath != "" {
 		t.Errorf("BasePath = %q, want empty", cfg.BasePath)
 	}
@@ -40,6 +44,7 @@ func TestConfigEnvironmentOverrides(t *testing.T) {
 	t.Setenv("SUBFORGE_LOG_LEVEL", "debug")
 	t.Setenv("SUBFORGE_BASE_PATH", "/private")
 	t.Setenv("SUBFORGE_COOKIE_SECURE", "false")
+	t.Setenv("SUBFORGE_ADMIN_PASSWORD", "bootstrap-secret")
 	t.Setenv("PORT", "9999")
 
 	cfg, err := Load()
@@ -47,7 +52,7 @@ func TestConfigEnvironmentOverrides(t *testing.T) {
 		t.Fatalf("Load() error = %v", err)
 	}
 
-	if cfg.ListenAddr != "127.0.0.1:9090" || cfg.DataDir != "/var/lib/subforge" || cfg.LogLevel != "debug" || cfg.BasePath != "/private" || cfg.SecureCookies {
+	if cfg.ListenAddr != "127.0.0.1:9090" || cfg.DataDir != "/var/lib/subforge" || cfg.LogLevel != "debug" || cfg.BasePath != "/private" || cfg.SecureCookies || cfg.AdminBootstrapPassword != "bootstrap-secret" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -138,6 +139,15 @@ func validatePassword(password string) error {
 	return nil
 }
 
+// deriveKey releases the large temporary Argon2 working set after each
+// low-frequency password hash or verification. It does not alter the hash
+// parameters or PHC encoding; it only lets the runtime return idle pages to OS.
+func deriveKey(password string, salt []byte, params Parameters, length uint32) []byte {
+	key := argon2.IDKey([]byte(password), salt, params.Time, params.MemoryKiB, params.Threads, length)
+	debug.FreeOSMemory()
+	return key
+}
+
 func (s *Service) hash(password string) (string, error) {
 	if s == nil || s.db == nil || !validParameters(s.params) {
 		return "", errors.New("invalid password hashing configuration")
@@ -146,7 +156,7 @@ func (s *Service) hash(password string) (string, error) {
 	if _, err := io.ReadFull(s.random, salt); err != nil {
 		return "", errors.New("generate password salt")
 	}
-	key := argon2.IDKey([]byte(password), salt, s.params.Time, s.params.MemoryKiB, s.params.Threads, keyLength)
+	key := deriveKey(password, salt, s.params, keyLength)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", s.params.MemoryKiB, s.params.Time, s.params.Threads, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
@@ -211,6 +221,6 @@ func verify(encoded, password string) bool {
 	if err != nil {
 		return false
 	}
-	actual := argon2.IDKey([]byte(password), parsed.salt, parsed.params.Time, parsed.params.MemoryKiB, parsed.params.Threads, uint32(len(parsed.key)))
+	actual := deriveKey(password, parsed.salt, parsed.params, uint32(len(parsed.key)))
 	return subtle.ConstantTimeCompare(actual, parsed.key) == 1
 }

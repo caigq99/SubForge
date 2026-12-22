@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/caigq99/SubForge/internal/adminauth"
 	"github.com/caigq99/SubForge/internal/api"
 	"github.com/caigq99/SubForge/internal/config"
 	"github.com/caigq99/SubForge/internal/logging"
@@ -60,6 +61,22 @@ func run() int {
 	if err := storage.Migrate(context.Background(), db, storage.DefaultMigrations); err != nil {
 		slog.Error("database migration failed", "error", err)
 		return 1
+	}
+	passwords := adminauth.New(db)
+	configured, err := passwords.IsSet(context.Background())
+	if err != nil {
+		slog.Error("administrator configuration check failed", "error", err)
+		return 1
+	}
+	if !configured {
+		if cfg.AdminBootstrapPassword == "" {
+			slog.Error("administrator is not initialized; set SUBFORGE_ADMIN_PASSWORD for the first startup")
+			return 1
+		}
+		if err := passwords.SetInitial(context.Background(), cfg.AdminBootstrapPassword); err != nil {
+			slog.Error("administrator initialization failed", "error", err)
+			return 1
+		}
 	}
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
