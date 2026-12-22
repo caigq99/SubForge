@@ -71,9 +71,10 @@ all Playwright E2E projects (including a pinned public synthetic remote fixture)
 summary and benchmark measurements and exits nonzero if any suite fails. The
 benchmark thresholds are cold start P95 <= 500 ms, idle RSS <= 80 MiB, 1000-node
 collection build P95 <= 1 s, snapshot-hit P95 <= 100 ms, and 20-concurrent
-request P95 <= 250 ms with zero errors. CI runs the performance benchmark with
-two CPU workers; local measurements include the detected host/container limits
-and may not be directly comparable.
+request P95 <= 250 ms with zero errors. The GitHub Actions workflow template is
+in `docs/github-actions/ci.yml`, pending activation with a workflow-scope token.
+Run the local acceptance gate with `./scripts/acceptance.sh`; local measurements
+include the detected host/container limits and may not be directly comparable.
 
 ## License
 
