@@ -61,3 +61,46 @@ export interface ShareToken {
 export interface CreatedShareToken extends ShareToken {
   token: string
 }
+
+export interface PreviewNode {
+  id?: string
+  name: string
+  protocol: string
+  server: string
+  port: number
+  source?: { type?: string; id?: string; name?: string; index?: number }
+}
+
+export interface PreviewSourceReport {
+  position: number
+  type: string
+  id: string
+  name: string
+  status: string
+  nodeCount: number
+}
+
+export interface PreviewOutput {
+  target: string
+  contentType: string
+  nodeCount: number
+}
+
+export interface PreviewResponse {
+  preview: boolean
+  collectionId: number
+  nodes: PreviewNode[]
+  sources: PreviewSourceReport[]
+  outputs: PreviewOutput[]
+}
+
+export interface PreviewError {
+  code: string
+  message: string
+  stage?: string
+  field?: string
+  position?: number
+  index?: number
+  type?: string
+  sourceId?: string
+}

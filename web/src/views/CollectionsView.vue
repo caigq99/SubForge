@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { apiFetch } from '../api'
 import CollectionForm from '../components/CollectionForm.vue'
+import PreviewPanel from '../components/PreviewPanel.vue'
 import type { APIError, Collection, CollectionSource, ManagedFile, Subscription } from '../types'
 
 const items = ref<Collection[]>([])
@@ -18,6 +19,7 @@ const deleting = ref<number | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 const formError = ref('')
 const notice = ref('')
+const previewItem = ref<Collection | null>(null)
 
 async function load() {
   loading.value = true
@@ -112,10 +114,11 @@ onMounted(() => { void load(); void loadSources() })
         <tbody><tr v-for="item in items" :key="item.id">
           <td><strong>{{ item.name }}</strong></td><td>{{ item.sources.length }} 项<span v-if="sourceNames(item)" class="collection-source-names">{{ sourceNames(item) }}</span></td>
           <td>{{ Array.isArray(item.config.operators) ? item.config.operators.length : 0 }}</td>
-          <td class="row-actions"><button class="text-button" type="button" @click="openEdit(item)">编辑</button><button class="text-button danger-text" type="button" :disabled="deleting === item.id" @click="remove(item)">{{ deleting === item.id ? '正在删除…' : '删除' }}</button></td>
+          <td class="row-actions"><button class="text-button" type="button" @click="previewItem = previewItem?.id === item.id ? null : item">预览</button><button class="text-button" type="button" @click="openEdit(item)">编辑</button><button class="text-button danger-text" type="button" :disabled="deleting === item.id" @click="remove(item)">{{ deleting === item.id ? '正在删除…' : '删除' }}</button></td>
         </tr></tbody>
       </table>
     </div>
+    <PreviewPanel v-if="previewItem" :collection-id="previewItem.id" :closable="true" :title="`${previewItem.name} 预览`" @close="previewItem = null" />
     <CollectionForm v-if="creating" :item="editing" :subscriptions="subscriptions" :files="files" :subscription-load-error="subscriptionLoadError" :file-load-error="fileLoadError" :saving="saving" :field-errors="fieldErrors" :error="formError" @save="save" @cancel="closeForm" />
   </section>
 </template>

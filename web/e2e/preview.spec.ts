@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test'
+
+test('[golden] create a subscription and collection, preview nodes, then report a broken source', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('管理员密码').fill('e2e-admin-password')
+  await page.getByRole('button', { name: '登录' }).click()
+
+  await page.getByRole('button', { name: '新建订阅' }).click()
+  await page.getByLabel('名称').fill('Preview E2E source')
+  await page.getByLabel('来源类型').selectOption('text')
+  await page.getByLabel('订阅内容').fill('ss://YWVzLTEyOC1nY206ZmFrZS1wYXNz@preview.example.invalid:8388#Preview%20node')
+  await page.getByRole('button', { name: '保存订阅' }).click()
+  await expect(page.getByRole('cell', { name: 'Preview E2E source', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '集合' }).click()
+  await page.getByRole('button', { name: '新建集合' }).click()
+  await page.getByLabel('名称').fill('Preview E2E collection')
+  await page.getByLabel('添加订阅来源').selectOption({ label: 'Preview E2E source（文本）' })
+  await page.getByRole('button', { name: '保存集合' }).click()
+  const row = page.getByRole('row', { name: /Preview E2E collection/ })
+  await expect(row).toBeVisible()
+
+  await row.getByRole('button', { name: '预览' }).click()
+  const panel = page.getByRole('region', { name: '集合预览' })
+  await panel.getByRole('button', { name: '运行预览' }).click()
+  await expect(panel).toContainText('预览成功')
+  await expect(panel).toContainText('Preview node')
+  await expect(panel).toContainText('Clash')
+  await expect(panel).not.toContainText('password')
+
+  await page.getByRole('button', { name: '订阅' }).click()
+  await page.getByRole('row', { name: /Preview E2E source/ }).getByRole('button', { name: '编辑' }).click()
+  await page.getByLabel('订阅内容').fill('ss://bad')
+  await page.getByRole('button', { name: '保存订阅' }).click()
+  await page.getByRole('button', { name: '集合' }).click()
+  await page.getByRole('row', { name: /Preview E2E collection/ }).getByRole('button', { name: '预览' }).click()
+  const failedPanel = page.getByRole('region', { name: '集合预览' })
+  await failedPanel.getByRole('button', { name: '运行预览' }).click()
+  await expect(failedPanel).toContainText('预览失败')
+  await expect(failedPanel).toContainText('展开阶段')
+})

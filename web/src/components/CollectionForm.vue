@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { Collection, CollectionOperator, CollectionSource, ManagedFile, Subscription } from '../types'
 import PipelineEditor from './PipelineEditor.vue'
+import PreviewPanel from './PreviewPanel.vue'
 
 const props = defineProps<{
   item: Collection | null
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 const cloneJSON = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const form = reactive({ name: '', sources: [] as CollectionSource[], operators: [] as CollectionOperator[] })
 const pipelineError = ref('')
+const previewVisible = ref(false)
 const availableSubscriptions = computed(() => props.subscriptions.filter(item => !form.sources.some(source => source.type === 'subscription' && source.subscriptionId === item.id)))
 const availableFiles = computed(() => props.files.filter(item => !form.sources.some(source => source.type === 'file' && source.fileId === item.id)))
 
@@ -107,6 +109,15 @@ function submit() {
         <div v-else class="source-empty">尚未添加来源</div>
         <p v-if="pipelineError" class="field-error" role="alert">{{ pipelineError }}</p>
         <PipelineEditor v-model="form.operators" :saving="saving" :field-errors="fieldErrors" @validation="pipelineError = $event" />
+        <div class="draft-preview-entry">
+          <div>
+            <strong>预览</strong>
+            <p v-if="item">使用当前未保存的算子草稿预览，不会修改集合。</p>
+            <p v-else>新集合尚未保存，保存后才能运行预览。</p>
+          </div>
+          <button v-if="item" class="secondary-button" type="button" @click="previewVisible = !previewVisible">{{ previewVisible ? '收起预览' : '预览当前草稿' }}</button>
+        </div>
+        <PreviewPanel v-if="item && previewVisible" :collection-id="item.id" :operators="form.operators" :closable="true" title="当前草稿预览" @close="previewVisible = false" />
         <footer class="dialog-actions">
           <button class="secondary-button" type="button" :disabled="saving" @click="emit('cancel')">取消</button>
           <button class="primary-button" type="submit" :disabled="saving || !form.name.trim() || !!pipelineError || form.operators.some(step => !['filter','rename','dedupe','sort'].includes(String(step.type)) || step.version !== 1)">{{ saving ? '正在保存…' : '保存集合' }}</button>
