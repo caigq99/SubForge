@@ -273,3 +273,202 @@ func TestRenderClashJSONPluginOptsRoundTrip(t *testing.T) {
 		t.Fatalf("plugin-opts = %#v, want mapping", doc.Proxies[0]["plugin-opts"])
 	}
 }
+
+func mappingNodeValue(t *testing.T, mapping *yaml.Node, key string) *yaml.Node {
+	t.Helper()
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		t.Fatalf("not a mapping node: %#v", mapping)
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	t.Fatalf("mapping key %q not found", key)
+	return nil
+}
+
+func mappingNodeKeys(t *testing.T, mapping *yaml.Node) []string {
+	t.Helper()
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		t.Fatalf("not a mapping node: %#v", mapping)
+	}
+	keys := make([]string, 0, len(mapping.Content)/2)
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		keys = append(keys, mapping.Content[i].Value)
+	}
+	return keys
+}
+
+func TestRenderClashCanonicalFieldAndNestedOrder(t *testing.T) {
+	udp := true
+	nodes := []node.Node{
+		{
+			Name: "vless", Protocol: node.ProtocolVLESS, Server: "vless.example", Port: 443,
+			Auth:      node.Auth{UUID: "11111111-1111-4111-8111-111111111111", Flow: "xtls-rprx-vision"},
+			TLS:       node.TLS{Enabled: true, ServerName: "sni.example", Insecure: true, ALPN: []string{"h2"}, Fingerprint: "chrome", Reality: &node.Reality{PublicKey: "fake-public-key", ShortID: "0011", SpiderX: "/"}},
+			Transport: node.Transport{Type: "ws", Path: "/ws", Host: "cdn.example", Headers: map[string]string{"X-Z": "z", "Host": "cdn.example", "X-A": "a"}},
+		},
+		{
+			Name: "ss", Protocol: node.ProtocolSS, Server: "ss.example", Port: 8388,
+			Auth:            node.Auth{Cipher: "aes-128-gcm", Password: "fake-pass"},
+			ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: `{"z":{"q":1,"a":2},"a":{"z":true,"b":"yes"}}`, UDP: &udp},
+		},
+		{
+			Name: "tuic", Protocol: node.ProtocolTUIC, Server: "tuic.example", Port: 443,
+			Auth:            node.Auth{UUID: "22222222-2222-4222-8222-222222222222", Password: "fake-tuic"},
+			ProtocolOptions: node.ProtocolOptions{CongestionControl: "cubic"},
+		},
+	}
+	data, err := RenderClash(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode YAML: %v\n%s", err, data)
+	}
+	proxies := mappingNodeValue(t, document.Content[0], "proxies")
+	want := [][]string{
+		{"name", "type", "server", "port", "uuid", "flow", "tls", "servername", "skip-cert-verify", "alpn", "client-fingerprint", "reality-opts", "network", "ws-opts"},
+		{"name", "type", "server", "port", "cipher", "password", "plugin", "plugin-opts", "udp"},
+		{"name", "type", "server", "port", "uuid", "password", "congestion-controller", "tls"},
+	}
+	for i, proxy := range proxies.Content {
+		if got := mappingNodeKeys(t, proxy); !reflect.DeepEqual(got, want[i]) {
+			t.Errorf("proxy %d keys = %#v, want %#v", i, got, want[i])
+		}
+	}
+
+	vless := proxies.Content[0]
+	reality := mappingNodeValue(t, vless, "reality-opts")
+	if got := mappingNodeKeys(t, reality); !reflect.DeepEqual(got, []string{"public-key", "short-id", "spider-x"}) {
+		t.Errorf("reality-opts keys = %#v", got)
+	}
+	ws := mappingNodeValue(t, vless, "ws-opts")
+	if got := mappingNodeKeys(t, ws); !reflect.DeepEqual(got, []string{"path", "headers"}) {
+		t.Errorf("ws-opts keys = %#v", got)
+	}
+	headers := mappingNodeValue(t, ws, "headers")
+	if got := mappingNodeKeys(t, headers); !reflect.DeepEqual(got, []string{"Host", "X-A", "X-Z"}) {
+		t.Errorf("headers keys = %#v", got)
+	}
+	pluginOpts := mappingNodeValue(t, proxies.Content[1], "plugin-opts")
+	if got := mappingNodeKeys(t, pluginOpts); !reflect.DeepEqual(got, []string{"a", "z"}) {
+		t.Errorf("plugin-opts keys = %#v", got)
+	}
+	if got := mappingNodeKeys(t, mappingNodeValue(t, pluginOpts, "a")); !reflect.DeepEqual(got, []string{"b", "z"}) {
+		t.Errorf("plugin-opts.a keys = %#v", got)
+	}
+	if got := mappingNodeKeys(t, mappingNodeValue(t, pluginOpts, "z")); !reflect.DeepEqual(got, []string{"a", "q"}) {
+		t.Errorf("plugin-opts.z keys = %#v", got)
+	}
+}
+
+func TestRenderClashDeterministicBytes(t *testing.T) {
+	base := func(headers map[string]string, opts string) node.Node {
+		return node.Node{
+			Name: "deterministic", Protocol: node.ProtocolVMess, Server: "example", Port: 443,
+			Auth:            node.Auth{UUID: "11111111-1111-4111-8111-111111111111"},
+			Transport:       node.Transport{Type: "ws", Path: "/", Headers: headers},
+			ProtocolOptions: node.ProtocolOptions{PluginOpts: opts},
+		}
+	}
+	// The plugin option is intentionally not used on VMess; use a separate SS node below.
+	ss := func(opts string) node.Node {
+		return node.Node{Name: "deterministic", Protocol: node.ProtocolSS, Server: "example", Port: 8388,
+			Auth:            node.Auth{Cipher: "aes-128-gcm", Password: "fake-pass"},
+			ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: opts}}
+	}
+	headersA := map[string]string{"X-Z": "z", "Host": "cdn.example", "X-A": "a"}
+	headersB := map[string]string{"X-A": "a", "X-Z": "z", "Host": "cdn.example"}
+	vlessA := base(headersA, "")
+	vlessB := base(headersB, "")
+	ssA := ss(`{"z":{"b":2,"a":1},"a":[{"z":0,"b":1}]}`)
+	ssB := ss(`{"a":[{"b":1,"z":0}],"z":{"a":1,"b":2}}`)
+	first, err := RenderClash([]node.Node{vlessA, ssA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		got, err := RenderClash([]node.Node{vlessB, ssB})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, first) {
+			t.Fatalf("render %d differs:\nfirst:\n%s\ngot:\n%s", i, first, got)
+		}
+	}
+}
+
+func TestRenderClashSpecialScalarRoundTrip(t *testing.T) {
+	longPassword := strings.Repeat("long-secret-", 40)
+	udp := false
+	nodes := []node.Node{
+		{
+			Name: "yes", Protocol: node.ProtocolVLESS, Server: "example.invalid", Port: 443,
+			Auth:      node.Auth{UUID: "11111111-1111-4111-8111-111111111111"},
+			TLS:       node.TLS{ServerName: "a: b # c"},
+			Transport: node.Transport{Type: "ws", Path: "/", Headers: map[string]string{"Host": "123", "X-Null": "null", "X-Hash": "a # b"}},
+		},
+		{
+			Name: "password", Protocol: node.ProtocolSS, Server: "ss.example", Port: 8388,
+			Auth:            node.Auth{Cipher: "aes-128-gcm", Password: longPassword},
+			ProtocolOptions: node.ProtocolOptions{UDP: &udp},
+		},
+	}
+	data, err := RenderClash(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("decode YAML: %v\n%s", err, data)
+	}
+	vless := document.Proxies[0]
+	checks := map[string]string{"name": "yes", "server": "example.invalid", "servername": "a: b # c"}
+	for key, want := range checks {
+		got, ok := vless[key].(string)
+		if !ok || got != want {
+			t.Errorf("%s = %#v, want string %q", key, vless[key], want)
+		}
+	}
+	ws, ok := vless["ws-opts"].(map[string]any)
+	if !ok {
+		t.Fatalf("ws-opts = %#v", vless["ws-opts"])
+	}
+	headers, ok := ws["headers"].(map[string]any)
+	if !ok {
+		t.Fatalf("headers = %#v", ws["headers"])
+	}
+	for key, want := range map[string]string{"Host": "123", "X-Null": "null", "X-Hash": "a # b"} {
+		if got, ok := headers[key].(string); !ok || got != want {
+			t.Errorf("header %s = %#v, want string %q", key, headers[key], want)
+		}
+	}
+	if got, ok := document.Proxies[1]["password"].(string); !ok || got != longPassword {
+		t.Errorf("password = %#v, want string %q", document.Proxies[1]["password"], longPassword)
+	}
+	if !bytes.Contains(data, []byte(longPassword)) {
+		t.Fatal("long password was folded or otherwise changed in output")
+	}
+}
+
+func TestRenderClashTextFixture(t *testing.T) {
+	udp := false
+	n := node.Node{
+		Name: "fixture", Protocol: node.ProtocolSS, Server: "ss.example", Port: 8388,
+		Auth:            node.Auth{Cipher: "aes-128-gcm", Password: "fake-pass"},
+		ProtocolOptions: node.ProtocolOptions{Plugin: "obfs-local", PluginOpts: `{"z":"last","a":{"y":"yes","b":2},"m":["null",true]}`, UDP: &udp},
+	}
+	data, err := RenderClash([]node.Node{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "proxies:\n  - name: fixture\n    type: ss\n    server: ss.example\n    port: 8388\n    cipher: aes-128-gcm\n    password: fake-pass\n    plugin: obfs-local\n    plugin-opts:\n      a:\n        b: 2\n        y: yes\n      m:\n        - \"null\"\n        - true\n      z: last\n    udp: false\n"
+	if string(data) != want {
+		t.Fatalf("fixture mismatch:\nwant:\n%s\ngot:\n%s", want, data)
+	}
+}

@@ -3,11 +3,28 @@ package renderer
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"sort"
 	"strings"
 
 	"github.com/caigq99/SubForge/internal/node"
 	"gopkg.in/yaml.v3"
 )
+
+// canonicalProxyFields defines the stable Clash proxy field order: name, type, server, port,
+// cipher, uuid, alterId, username, password, flow, obfs, obfs-password,
+// congestion-controller, plugin, plugin-opts, udp, tls, servername, sni,
+// skip-cert-verify, alpn, client-fingerprint, reality-opts, network, ws-opts,
+// grpc-opts, h2-opts. Missing fields are skipped.
+// Nested mappings use these orders: reality-opts (public-key, short-id, spider-x),
+// ws-opts (path, headers), grpc-opts (grpc-service-name), and h2-opts (host, path).
+// Header mappings put Host first, then sort remaining keys lexicographically.
+// plugin-opts mappings sort every mapping level lexicographically.
+var canonicalProxyFields = []string{
+	"name", "type", "server", "port", "cipher", "uuid", "alterId", "username", "password", "flow",
+	"obfs", "obfs-password", "congestion-controller", "plugin", "plugin-opts", "udp", "tls", "servername",
+	"sni", "skip-cert-verify", "alpn", "client-fingerprint", "reality-opts", "network", "ws-opts", "grpc-opts", "h2-opts",
+}
 
 // RenderClash renders the basic Clash proxy list for nodes in input order.
 func RenderClash(nodes []node.Node) ([]byte, error) {
@@ -32,7 +49,16 @@ func RenderClash(nodes []node.Node) ([]byte, error) {
 		proxies.Content = append(proxies.Content, proxy)
 	}
 
-	return yaml.Marshal(root)
+	var output strings.Builder
+	encoder := yaml.NewEncoder(&output)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(root); err != nil {
+		return nil, err
+	}
+	if err := encoder.Close(); err != nil {
+		return nil, err
+	}
+	return []byte(output.String()), nil
 }
 
 func clashProxy(n node.Node) (*yaml.Node, error) {
@@ -69,7 +95,27 @@ func clashProxy(n node.Node) (*yaml.Node, error) {
 		return nil, fmt.Errorf("unsupported protocol %q", n.Protocol)
 	}
 	fields = appendProtocolFields(fields, n)
-	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: fields}, nil
+	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: orderMapping(fields, canonicalProxyFields)}, nil
+}
+
+func orderMapping(fields []*yaml.Node, order []string) []*yaml.Node {
+	values := make(map[string]struct {
+		key   *yaml.Node
+		value *yaml.Node
+	}, len(fields)/2)
+	for i := 0; i+1 < len(fields); i += 2 {
+		values[fields[i].Value] = struct {
+			key   *yaml.Node
+			value *yaml.Node
+		}{fields[i], fields[i+1]}
+	}
+	ordered := make([]*yaml.Node, 0, len(fields))
+	for _, key := range order {
+		if pair, ok := values[key]; ok {
+			ordered = append(ordered, pair.key, pair.value)
+		}
+	}
+	return ordered
 }
 
 func appendProtocolFields(fields []*yaml.Node, n node.Node) []*yaml.Node {
@@ -144,7 +190,7 @@ func appendTLSFields(fields []*yaml.Node, n node.Node) []*yaml.Node {
 		if n.TLS.Reality.SpiderX != "" {
 			reality.Content = append(reality.Content, scalarNode("spider-x"), scalarNode(n.TLS.Reality.SpiderX))
 		}
-		fields = append(fields, scalarNode("reality-opts"), reality)
+		fields = append(fields, scalarNode("reality-opts"), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: orderMapping(reality.Content, []string{"public-key", "short-id", "spider-x"})})
 	}
 	return fields
 }
@@ -165,11 +211,11 @@ func appendTransportFields(fields []*yaml.Node, n node.Node) []*yaml.Node {
 		if len(headers.Content) > 0 {
 			ws.Content = append(ws.Content, scalarNode("headers"), headers)
 		}
-		fields = append(fields, scalarNode("ws-opts"), ws)
+		fields = append(fields, scalarNode("ws-opts"), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: orderMapping(ws.Content, []string{"path", "headers"})})
 	case "grpc":
 		grpc := mappingNode()
 		grpc.Content = append(grpc.Content, scalarNode("grpc-service-name"), scalarNode(n.Transport.ServiceName))
-		fields = append(fields, scalarNode("grpc-opts"), grpc)
+		fields = append(fields, scalarNode("grpc-opts"), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: orderMapping(grpc.Content, []string{"grpc-service-name"})})
 	case "h2":
 		h2 := mappingNode()
 		if n.Transport.Host != "" {
@@ -178,22 +224,38 @@ func appendTransportFields(fields []*yaml.Node, n node.Node) []*yaml.Node {
 		if n.Transport.Path != "" {
 			h2.Content = append(h2.Content, scalarNode("path"), scalarNode(n.Transport.Path))
 		}
-		fields = append(fields, scalarNode("h2-opts"), h2)
+		fields = append(fields, scalarNode("h2-opts"), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: orderMapping(h2.Content, []string{"host", "path"})})
 	}
 	return fields
 }
 
 func transportHeaders(transport node.Transport) *yaml.Node {
 	headers := mappingNode()
+	values := make(map[string]string, len(transport.Headers)+1)
+	keys := make([]string, 0, len(transport.Headers)+1)
 	hostPresent := false
 	for key, value := range transport.Headers {
+		values[key] = value
+		keys = append(keys, key)
 		if strings.EqualFold(key, "Host") {
 			hostPresent = true
 		}
-		headers.Content = append(headers.Content, scalarNode(key), scalarNode(value))
 	}
 	if transport.Host != "" && !hostPresent {
-		headers.Content = append(headers.Content, scalarNode("Host"), scalarNode(transport.Host))
+		values["Host"] = transport.Host
+		keys = append(keys, "Host")
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if strings.EqualFold(keys[i], "Host") {
+			return !strings.EqualFold(keys[j], "Host")
+		}
+		if strings.EqualFold(keys[j], "Host") {
+			return false
+		}
+		return keys[i] < keys[j]
+	})
+	for _, key := range keys {
+		headers.Content = append(headers.Content, scalarNode(key), scalarNode(values[key]))
 	}
 	return headers
 }
@@ -201,16 +263,53 @@ func transportHeaders(transport node.Transport) *yaml.Node {
 func pluginOptsNode(value string) *yaml.Node {
 	trimmed := strings.TrimSpace(value)
 	if strings.HasPrefix(trimmed, "{") {
-		var object map[string]any
-		if json.Unmarshal([]byte(trimmed), &object) == nil {
-			encoded, _ := yaml.Marshal(object)
-			var document yaml.Node
-			if yaml.Unmarshal(encoded, &document) == nil && len(document.Content) == 1 {
-				return document.Content[0]
+		var object any
+		decoder := json.NewDecoder(strings.NewReader(trimmed))
+		decoder.UseNumber()
+		if decoder.Decode(&object) == nil {
+			var extra any
+			if decoder.Decode(&extra) == io.EOF {
+				return jsonValueNode(object)
 			}
 		}
 	}
 	return scalarNode(value)
+}
+
+func jsonValueNode(value any) *yaml.Node {
+	switch value := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(value))
+		for key := range value {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		mapping := mappingNode()
+		for _, key := range keys {
+			mapping.Content = append(mapping.Content, scalarNode(key), jsonValueNode(value[key]))
+		}
+		return mapping
+	case []any:
+		sequence := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		for _, item := range value {
+			sequence.Content = append(sequence.Content, jsonValueNode(item))
+		}
+		return sequence
+	case string:
+		return scalarNode(value)
+	case json.Number:
+		tag := "!!int"
+		if strings.ContainsAny(string(value), ".eE") {
+			tag = "!!float"
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: string(value)}
+	case bool:
+		return boolNode(value)
+	case nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}
+	default:
+		return scalarNode(fmt.Sprint(value))
+	}
 }
 
 func validateClashFields(n node.Node) error {
