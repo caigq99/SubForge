@@ -72,7 +72,7 @@ MVP 支持 `ss`、`vmess`、`vless`、`trojan`、`hysteria2`、`tuic`、`socks5`
 ## 6. 安全要求
 
 - 管理员密码使用 Argon2id 哈希存储。
-- 管理员登录使用可撤销 session cookie，设置 `HttpOnly`、`SameSite=Lax`；所有状态变更路由执行 CSRF 校验。
+- 管理员登录使用可撤销 session cookie，设置 `HttpOnly`、`SameSite=Lax`；所有管理侧 `POST`/`PUT`/`PATCH`/`DELETE`（包括注销）校验 `X-CSRF-Token`。CSRF 使用与 session cookie 绑定的同步器 token：session 表只存随机 nonce 的 SHA-256，状态接口返回由 session token 和 nonce 哈希派生的 HMAC token，校验使用恒定时间比较。未登录变更请求先返回 401，已登录但 token 缺失或错误返回 `403 csrf_failed`。登录接口本身豁免 CSRF，依靠 `SameSite=Lax` 阻止跨站表单携带现存 session cookie；`GET`/`HEAD` 及只读公开分享路由不要求 token。
 - 分享令牌至少 128 bit 随机熵；数据库只存哈希，并支持撤销与过期。
 - 随机 URL 路径前缀仅用于降低扫描噪声，不是认证机制。
 - SSRF 防护至少禁止 loopback、链路本地和云元数据地址；解析后的目标和每次重定向均重新校验，限制跳转次数、超时和响应体大小。

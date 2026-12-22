@@ -34,7 +34,8 @@ type loginRequest struct {
 }
 
 type authStatus struct {
-	Authenticated bool `json:"authenticated"`
+	Authenticated bool   `json:"authenticated"`
+	CSRFToken     string `json:"csrfToken,omitempty"`
 }
 
 func newAuthService(db *sql.DB, options AuthOptions) *authService {
@@ -110,8 +111,11 @@ func handleAuthStatus(auth *authService, w http.ResponseWriter, r *http.Request)
 	if auth != nil && auth.sessions != nil {
 		if cookie, err := r.Cookie(sessionCookieName); err == nil {
 			if _, err := auth.sessions.Validate(r.Context(), cookie.Value); err == nil {
-				writeJSON(w, http.StatusOK, authStatus{Authenticated: true})
-				return
+				token, tokenErr := auth.sessions.CSRFToken(r.Context(), cookie.Value)
+				if tokenErr == nil {
+					writeJSON(w, http.StatusOK, authStatus{Authenticated: true, CSRFToken: token})
+					return
+				}
 			}
 		}
 	}
@@ -120,7 +124,7 @@ func handleAuthStatus(auth *authService, w http.ResponseWriter, r *http.Request)
 
 func authenticate(next http.Handler, auth *authService) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if auth == nil || !auth.enabled || r.URL.Path == "/api/auth/login" || r.URL.Path == "/api/auth/logout" ||
+		if auth == nil || !auth.enabled || r.URL.Path == "/api/auth/login" ||
 			r.URL.Path == "/api/auth/session" || r.URL.Path == "/api/auth/me" ||
 			!strings.HasPrefix(r.URL.Path, "/api/") {
 			next.ServeHTTP(w, r)
@@ -135,8 +139,23 @@ func authenticate(next http.Handler, auth *authService) http.Handler {
 			writeUnauthenticated(w)
 			return
 		}
+		if isStateChangingMethod(r.Method) {
+			if err := auth.sessions.ValidateCSRF(r.Context(), cookie.Value, r.Header.Get("X-CSRF-Token")); err != nil {
+				writeAPIError(w, http.StatusForbidden, "csrf_failed", "CSRF token is missing or invalid", "")
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isStateChangingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
 }
 
 func writeUnauthenticated(w http.ResponseWriter) {

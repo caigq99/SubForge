@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -136,6 +137,42 @@ func (s *Service) Validate(ctx context.Context, token string) (Session, error) {
 		return Session{}, ErrInvalid
 	}
 	return item, nil
+}
+
+func (s *Service) CSRFToken(ctx context.Context, sessionToken string) (string, error) {
+	if s == nil || s.db == nil || !validToken(sessionToken) {
+		return "", ErrInvalid
+	}
+	if _, err := s.Validate(ctx, sessionToken); err != nil {
+		return "", ErrInvalid
+	}
+	sessionDigest := sha256.Sum256([]byte(sessionToken))
+	var storedHex string
+	if err := s.db.QueryRowContext(ctx, `SELECT csrf_hash FROM sessions WHERE session_hash=?`, hex.EncodeToString(sessionDigest[:])).Scan(&storedHex); err != nil {
+		return "", ErrInvalid
+	}
+	stored, err := hex.DecodeString(storedHex)
+	if err != nil || len(stored) != sha256.Size {
+		return "", ErrInvalid
+	}
+	return deriveCSRFToken(sessionToken, stored), nil
+}
+
+func (s *Service) ValidateCSRF(ctx context.Context, sessionToken, csrfToken string) error {
+	if !validToken(csrfToken) {
+		return ErrInvalid
+	}
+	expected, err := s.CSRFToken(ctx, sessionToken)
+	if err != nil || subtle.ConstantTimeCompare([]byte(expected), []byte(csrfToken)) != 1 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func deriveCSRFToken(sessionToken string, nonceHash []byte) string {
+	mac := hmac.New(sha256.New, []byte(sessionToken))
+	_, _ = mac.Write(nonceHash)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func (s *Service) Revoke(ctx context.Context, token string) error {

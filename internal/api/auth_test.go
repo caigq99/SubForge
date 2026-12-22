@@ -52,6 +52,33 @@ func authRequest(handler http.Handler, method, path, body string, cookie *http.C
 	return response
 }
 
+func authRequestWithCSRF(handler http.Handler, method, path, body string, cookie *http.Cookie, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	if body != "" {
+		req = httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	if token != "" {
+		req.Header.Set("X-CSRF-Token", token)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+	return response
+}
+
+func authStateWithCSRF(t *testing.T, h http.Handler, cookie *http.Cookie) authStatus {
+	t.Helper()
+	r := authRequest(h, http.MethodGet, "/api/auth/session", "", cookie)
+	var state authStatus
+	if err := json.Unmarshal(r.Body.Bytes(), &state); err != nil || r.Code != http.StatusOK || !state.Authenticated || state.CSRFToken == "" {
+		t.Fatalf("auth status=%d body=%s state=%+v err=%v", r.Code, r.Body, state, err)
+	}
+	return state
+}
+
 func TestAuthSessionCookieLifecycleAndMiddleware(t *testing.T) {
 	db := authTestDB(t)
 	clock := &authTestClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
@@ -81,6 +108,7 @@ func TestAuthSessionCookieLifecycleAndMiddleware(t *testing.T) {
 		t.Fatalf("cookies=%v", cookies)
 	}
 	cookie := cookies[0]
+	loginState := authStateWithCSRF(t, h, cookie)
 	if cookie.Name != sessionCookieName || cookie.Value == "" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
 		t.Fatalf("session cookie=%+v", cookie)
 	}
@@ -115,7 +143,7 @@ func TestAuthSessionCookieLifecycleAndMiddleware(t *testing.T) {
 		t.Fatalf("auth status=%d body=%s state=%+v", status.Code, status.Body, state)
 	}
 
-	logout := authRequest(h, http.MethodPost, "/api/auth/logout", "", cookie)
+	logout := authRequestWithCSRF(h, http.MethodPost, "/api/auth/logout", "", cookie, loginState.CSRFToken)
 	if logout.Code != http.StatusNoContent {
 		t.Fatalf("logout status=%d body=%s", logout.Code, logout.Body)
 	}
@@ -144,5 +172,59 @@ func TestAuthSessionExpiryAndStatus(t *testing.T) {
 	status := authRequest(h, http.MethodGet, "/api/auth/session", "", cookie)
 	if status.Code != http.StatusOK || status.Body.String() != `{"authenticated":false}`+"\n" {
 		t.Fatalf("expired status=%d body=%s", status.Code, status.Body)
+	}
+}
+
+func TestCSRFApiIntegration(t *testing.T) {
+	db := authTestDB(t)
+	h := NewHandlerWithDepsAndAuth("test", nil, db, AuthOptions{Enabled: true})
+	login := func() (*http.Cookie, string) {
+		t.Helper()
+		r := authRequest(h, http.MethodPost, "/api/auth/login", `{"password":"correct horse battery staple"}`, nil)
+		if r.Code != http.StatusOK {
+			t.Fatalf("login status=%d body=%s", r.Code, r.Body)
+		}
+		cookie := r.Result().Cookies()[0]
+		return cookie, authStateWithCSRF(t, h, cookie).CSRFToken
+	}
+	firstCookie, firstToken := login()
+	secondCookie, _ := login()
+	body := `{"name":"csrf-check","sourceType":"text","content":"x"}`
+
+	if got := authRequestWithCSRF(h, http.MethodPost, "/api/subscriptions", body, nil, firstToken); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated mutation should fail before CSRF: status=%d body=%s", got.Code, got.Body)
+	}
+	for name, token := range map[string]string{"missing": "", "wrong": "wrong-token"} {
+		t.Run(name, func(t *testing.T) {
+			r := authRequestWithCSRF(h, http.MethodPost, "/api/subscriptions", body, firstCookie, token)
+			var got apiError
+			if err := json.Unmarshal(r.Body.Bytes(), &got); err != nil || r.Code != http.StatusForbidden || got.Error.Code != "csrf_failed" {
+				t.Fatalf("status=%d body=%s decoded=%+v err=%v", r.Code, r.Body, got, err)
+			}
+			if bytes.Contains(r.Body.Bytes(), []byte(firstToken)) {
+				t.Fatal("error response leaked expected token")
+			}
+		})
+	}
+	if r := authRequestWithCSRF(h, http.MethodPost, "/api/subscriptions", body, secondCookie, firstToken); r.Code != http.StatusForbidden {
+		t.Fatalf("cross-session token status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequestWithCSRF(h, http.MethodPost, "/api/subscriptions", body, firstCookie, firstToken); r.Code != http.StatusCreated {
+		t.Fatalf("valid token status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequest(h, http.MethodGet, "/api/subscriptions", "", firstCookie); r.Code != http.StatusOK {
+		t.Fatalf("read-only request should not require token: status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequest(h, http.MethodGet, "/share/not-a-token/clash", "", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("public share route was affected: status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequest(h, http.MethodPost, "/api/auth/logout", "", firstCookie); r.Code != http.StatusForbidden {
+		t.Fatalf("logout without CSRF status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequestWithCSRF(h, http.MethodPost, "/api/auth/logout", "", firstCookie, firstToken); r.Code != http.StatusNoContent {
+		t.Fatalf("logout with CSRF status=%d body=%s", r.Code, r.Body)
+	}
+	if r := authRequestWithCSRF(h, http.MethodPost, "/api/subscriptions", body, firstCookie, firstToken); r.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked session status=%d body=%s", r.Code, r.Body)
 	}
 }
