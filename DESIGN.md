@@ -99,7 +99,7 @@ MVP 支持 `ss`、`vmess`、`vless`、`trojan`、`hysteria2`、`tuic`、`socks5`
 四层对比测试：
 
 1. **HTTP 响应契约：** 状态码、响应头、内容类型及响应体编码/结构。
-2. **Clash YAML 语义：** 忽略字段顺序，但节点顺序必须保持；字段、类型和值不得缺失或变化。
+2. **Clash YAML 语义：** 忽略字段顺序，但节点顺序必须保持；字段、类型和值不得缺失或变化。相对原版 Sub-Store 的 proxies-only 输出，SubForge 有意增加 `proxy-groups`（`PROXY`/`AUTO`）和 `rules`（`MATCH,PROXY`），使生成结果可以直接导入 FlClash；golden 兼容测试只对比原版兼容核心 `proxies` 段，新增段由 renderer 单元测试单独断言。
 3. **V2rayN：** 解码 Base64 后逐条比较标准分享链接字段及顺序。
 4. **算子流水线：** 对照原版处理结果检查每步和最终节点集合。
 

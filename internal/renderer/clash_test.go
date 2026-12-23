@@ -31,6 +31,16 @@ func TestRenderClash(t *testing.T) {
 	}
 	var document struct {
 		Proxies []map[string]any `yaml:"proxies"`
+		Groups  []struct {
+			Name      string   `yaml:"name"`
+			Type      string   `yaml:"type"`
+			Proxies   []string `yaml:"proxies"`
+			URL       string   `yaml:"url"`
+			Interval  int      `yaml:"interval"`
+			Tolerance int      `yaml:"tolerance"`
+			Lazy      bool     `yaml:"lazy"`
+		} `yaml:"proxy-groups"`
+		Rules []string `yaml:"rules"`
 	}
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatalf("decode YAML: %v\n%s", err, data)
@@ -66,6 +76,28 @@ func TestRenderClash(t *testing.T) {
 			t.Errorf("proxy %d %s = %v, want %v", check.index, check.key, got, check.want)
 		}
 	}
+	if len(document.Groups) != 2 || document.Groups[0].Name != "PROXY" || document.Groups[0].Type != "select" || document.Groups[1].Name != "AUTO" || document.Groups[1].Type != "url-test" {
+		t.Fatalf("proxy-groups = %#v, want PROXY and AUTO", document.Groups)
+	}
+	proxyNames := make([]string, 0, len(nodes))
+	for _, proxy := range document.Proxies {
+		proxyNames = append(proxyNames, proxy["name"].(string))
+	}
+	if got, want := document.Groups[0].Proxies, append(append([]string{"AUTO"}, proxyNames...), "DIRECT"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("PROXY group proxies = %v, want %v", got, want)
+	}
+	if got, want := document.Groups[1].Proxies, proxyNames; !reflect.DeepEqual(got, want) {
+		t.Fatalf("AUTO group proxies = %v, want %v", got, want)
+	}
+	if document.Groups[1].URL != "http://www.gstatic.com/generate_204" || document.Groups[1].Interval != 300 || document.Groups[1].Tolerance != 50 || !document.Groups[1].Lazy {
+		t.Fatalf("AUTO group options = %#v", document.Groups[1])
+	}
+	if !reflect.DeepEqual(document.Rules, []string{"MATCH,PROXY"}) {
+		t.Fatalf("rules = %v, want [MATCH,PROXY]", document.Rules)
+	}
+	if proxiesIndex, groupsIndex, rulesIndex := strings.Index(string(data), "proxies:"), strings.Index(string(data), "proxy-groups:"), strings.Index(string(data), "rules:"); !(proxiesIndex < groupsIndex && groupsIndex < rulesIndex) {
+		t.Fatalf("top-level YAML order is wrong: proxies=%d groups=%d rules=%d\n%s", proxiesIndex, groupsIndex, rulesIndex, data)
+	}
 	if !reflect.DeepEqual(nodes, original) {
 		t.Fatal("RenderClash modified input nodes")
 	}
@@ -76,16 +108,75 @@ func TestRenderClashEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var document map[string]any
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	var basicDocument map[string]any
+	if err := yaml.Unmarshal(data, &basicDocument); err != nil {
 		t.Fatalf("decode YAML: %v\n%s", err, data)
 	}
-	proxies, ok := document["proxies"].([]any)
+	proxies, ok := basicDocument["proxies"].([]any)
 	if !ok || len(proxies) != 0 {
-		t.Fatalf("proxies = %#v, want empty sequence", document["proxies"])
+		t.Fatalf("proxies = %#v, want empty sequence", basicDocument["proxies"])
 	}
 	if !bytes.Contains(data, []byte("proxies: []")) {
 		t.Fatalf("empty proxies should render inline: %s", data)
+	}
+	var document struct {
+		Groups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	if len(document.Groups) != 1 || document.Groups[0].Name != "PROXY" || !reflect.DeepEqual(document.Groups[0].Proxies, []string{"DIRECT"}) {
+		t.Fatalf("empty proxy-groups = %#v, want PROXY with DIRECT only", document.Groups)
+	}
+	if !reflect.DeepEqual(document.Rules, []string{"MATCH,PROXY"}) {
+		t.Fatalf("empty rules = %v, want [MATCH,PROXY]", document.Rules)
+	}
+}
+
+func TestRenderClashDuplicateNamesFollowProxyNames(t *testing.T) {
+	nodes := []node.Node{
+		{Name: "Name", Protocol: node.ProtocolSS, Server: "one.example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-one"}},
+		{Name: "Name", Protocol: node.ProtocolSS, Server: "two.example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-two"}},
+		{Name: "Name 2", Protocol: node.ProtocolSS, Server: "three.example", Port: 8388, Auth: node.Auth{Cipher: "aes-128-gcm", Password: "fake-three"}},
+	}
+	data, err := RenderClash(nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Proxies []struct {
+			Name string `yaml:"name"`
+		} `yaml:"proxies"`
+		Groups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	wantNames := []string{"Name", "Name 3", "Name 2"}
+	gotNames := make([]string, 0, len(document.Proxies))
+	for _, proxy := range document.Proxies {
+		gotNames = append(gotNames, proxy.Name)
+	}
+	if !reflect.DeepEqual(gotNames, wantNames) {
+		t.Fatalf("proxy names = %v, want %v", gotNames, wantNames)
+	}
+	for _, group := range document.Groups {
+		if group.Name == "PROXY" || group.Name == "AUTO" {
+			if group.Name == "PROXY" {
+				if !reflect.DeepEqual(group.Proxies, append(append([]string{"AUTO"}, wantNames...), "DIRECT")) {
+					t.Fatalf("PROXY references = %v", group.Proxies)
+				}
+			} else if !reflect.DeepEqual(group.Proxies, wantNames) {
+				t.Fatalf("AUTO references = %v", group.Proxies)
+			}
+		}
 	}
 }
 
@@ -510,8 +601,8 @@ func TestRenderClashTextFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "proxies:\n  - name: fixture\n    type: ss\n    server: ss.example\n    port: 8388\n    cipher: aes-128-gcm\n    password: fake-pass\n    plugin: obfs-local\n    plugin-opts:\n      a:\n        b: 2\n        y: yes\n      m:\n        - \"null\"\n        - true\n      z: last\n    udp: false\n"
-	if string(data) != want {
-		t.Fatalf("fixture mismatch:\nwant:\n%s\ngot:\n%s", want, data)
+	const wantPrefix = "proxies:\n  - name: fixture\n    type: ss\n    server: ss.example\n    port: 8388\n    cipher: aes-128-gcm\n    password: fake-pass\n    plugin: obfs-local\n    plugin-opts:\n      a:\n        b: 2\n        y: yes\n      m:\n        - \"null\"\n        - true\n      z: last\n    udp: false\n"
+	if !strings.HasPrefix(string(data), wantPrefix) || !strings.Contains(string(data), "proxy-groups:\n") || !strings.Contains(string(data), "rules:\n  - MATCH,PROXY\n") {
+		t.Fatalf("fixture mismatch:\nwant proxy prefix and groups/rules\ngot:\n%s", data)
 	}
 }

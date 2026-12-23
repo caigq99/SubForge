@@ -166,6 +166,12 @@ func filterClashProxies(data []byte, keep func(string) bool) ([]byte, error) {
 		}
 	}
 	document["proxies"] = filtered
+	// SubForge intentionally adds import-ready groups and rules that are not in
+	// the original proxies-only golden. Compatibility remains strict for the
+	// core proxies sequence while these deliberate additions are checked by the
+	// renderer tests.
+	delete(document, "proxy-groups")
+	delete(document, "rules")
 	return yaml.Marshal(document)
 }
 

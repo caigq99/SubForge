@@ -26,13 +26,16 @@ var canonicalProxyFields = []string{
 	"sni", "skip-cert-verify", "alpn", "client-fingerprint", "reality-opts", "network", "ws-opts", "grpc-opts", "h2-opts",
 }
 
-// RenderClash renders the basic Clash proxy list for nodes in input order.
+// RenderClash renders a complete Clash configuration for nodes in input order.
 func RenderClash(nodes []node.Node) ([]byte, error) {
 	root := &yaml.Node{Kind: yaml.DocumentNode}
 	mapping := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	root.Content = []*yaml.Node{mapping}
 	proxies := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	mapping.Content = append(mapping.Content, scalarNode("proxies"), proxies)
+	proxyNames := make([]string, 0, len(nodes))
+	usedNames := make(map[string]bool, len(nodes))
+	originalNames := make([]string, len(nodes))
 
 	for index, original := range nodes {
 		if err := validateClashFields(original); err != nil {
@@ -42,12 +45,25 @@ func RenderClash(nodes []node.Node) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("node %d: %w", index, err)
 		}
+		originalNames[index] = normalized.Name
+	}
+	for index, original := range nodes {
+		normalized, err := original.Normalize()
+		if err != nil {
+			return nil, fmt.Errorf("node %d: %w", index, err)
+		}
+		normalized.Name = uniqueClashName(originalNames[index], usedNames, originalNames[index+1:])
 		proxy, err := clashProxy(normalized)
 		if err != nil {
 			return nil, fmt.Errorf("node %d: %w", index, err)
 		}
 		proxies.Content = append(proxies.Content, proxy)
+		proxyNames = append(proxyNames, normalized.Name)
 	}
+
+	mapping.Content = append(mapping.Content, scalarNode("proxy-groups"), clashProxyGroups(proxyNames))
+	rules := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{scalarNode("MATCH,PROXY")}}
+	mapping.Content = append(mapping.Content, scalarNode("rules"), rules)
 
 	var output strings.Builder
 	encoder := yaml.NewEncoder(&output)
@@ -59,6 +75,84 @@ func RenderClash(nodes []node.Node) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(output.String()), nil
+}
+
+func uniqueClashName(name string, used map[string]bool, future []string) string {
+	if !used[name] {
+		used[name] = true
+		return name
+	}
+	for suffix := 2; ; suffix++ {
+		candidate := fmt.Sprintf("%s %d", name, suffix)
+		blocked := used[candidate]
+		for _, futureName := range future {
+			if futureName == candidate {
+				blocked = true
+				break
+			}
+		}
+		if !blocked {
+			used[candidate] = true
+			return candidate
+		}
+	}
+}
+
+func clashProxyGroups(proxyNames []string) *yaml.Node {
+	proxyChoices := make([]string, 0, len(proxyNames)+2)
+	if len(proxyNames) > 0 {
+		proxyChoices = append(proxyChoices, "AUTO")
+	}
+	proxyChoices = append(proxyChoices, proxyNames...)
+	proxyChoices = append(proxyChoices, "DIRECT")
+
+	groups := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	groups.Content = append(groups.Content, clashProxyGroup("PROXY", "select", proxyChoices, nil))
+	if len(proxyNames) > 0 {
+		groups.Content = append(groups.Content, clashProxyGroup("AUTO", "url-test", proxyNames, map[string]any{
+			"url":       "http://www.gstatic.com/generate_204",
+			"interval":  300,
+			"tolerance": 50,
+			"lazy":      true,
+		}))
+	}
+	return groups
+}
+
+func clashProxyGroup(name, typ string, proxyNames []string, options map[string]any) *yaml.Node {
+	group := mappingNode()
+	group.Content = append(group.Content,
+		scalarNode("name"), scalarNode(name),
+		scalarNode("type"), scalarNode(typ),
+		scalarNode("proxies"), stringSequenceNode(proxyNames),
+	)
+	for _, key := range []string{"url", "interval", "tolerance", "lazy"} {
+		if value, ok := options[key]; ok {
+			group.Content = append(group.Content, scalarNode(key), yamlValueNode(value))
+		}
+	}
+	return group
+}
+
+func stringSequenceNode(values []string) *yaml.Node {
+	sequence := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	for _, value := range values {
+		sequence.Content = append(sequence.Content, scalarNode(value))
+	}
+	return sequence
+}
+
+func yamlValueNode(value any) *yaml.Node {
+	switch value := value.(type) {
+	case string:
+		return scalarNode(value)
+	case int:
+		return integerNode(value)
+	case bool:
+		return boolNode(value)
+	default:
+		return scalarNode(fmt.Sprint(value))
+	}
 }
 
 func clashProxy(n node.Node) (*yaml.Node, error) {
