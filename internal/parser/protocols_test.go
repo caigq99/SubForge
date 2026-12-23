@@ -159,3 +159,16 @@ func assertNode(t *testing.T, got node.Node, protocol node.Protocol, server stri
 		t.Fatalf("node = %#v, want %s %s:%d %q", got, protocol, server, port, name)
 	}
 }
+
+func TestVMessTruncatedHashTailAndExtraPadding(t *testing.T) {
+	p := NewDefault()
+	jsonPayload := `{"ps":"fixture","add":"vmess.example.invalid","port":443,"id":"123e4567-e89b-12d3-a456-426614174000","aid":0,"scy":"auto","net":"tcp","sni"#ignored-binary-tail}`
+	encoded := base64.StdEncoding.EncodeToString([]byte(jsonPayload))
+	got, err := p.ParseURI("vmess://" + encoded + "=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Protocol != node.ProtocolVMess || got.Server != "vmess.example.invalid" || got.Port != 443 {
+		t.Fatalf("parsed VMess = %#v", got)
+	}
+}

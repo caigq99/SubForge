@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -103,7 +104,7 @@ func applySSOptions(n *node.Node, q url.Values) {
 }
 
 func parseVMess(u *url.URL) (node.Node, error) {
-	payload, ok := decodeBase64Text(strings.TrimPrefix(u.Host, "//"))
+	payload, ok := decodeVMessPayload(strings.TrimPrefix(u.Host, "//"))
 	if !ok {
 		return node.Node{}, errField("base64 payload")
 	}
@@ -433,13 +434,71 @@ func jsonInt(raw json.RawMessage) (int, error) {
 
 func decodeBase64Text(value string) (string, bool) {
 	value = strings.TrimSpace(value)
-	for _, encoding := range []*base64.Encoding{base64.RawStdEncoding, base64.StdEncoding, base64.RawURLEncoding, base64.URLEncoding} {
-		decoded, err := encoding.DecodeString(value)
-		if err == nil {
-			return string(decoded), true
+	encodings := []*base64.Encoding{base64.RawStdEncoding, base64.StdEncoding, base64.RawURLEncoding, base64.URLEncoding}
+	for _, candidate := range []string{value, strings.TrimRight(value, "=")} {
+		for _, encoding := range encodings {
+			decoded, err := encoding.DecodeString(candidate)
+			if err == nil {
+				return string(decoded), true
+			}
 		}
 	}
 	return "", false
+}
+
+func decodeVMessPayload(value string) (string, bool) {
+	payload, ok := decodeBase64Text(value)
+	if !ok {
+		return "", false
+	}
+	if json.Valid([]byte(payload)) {
+		return payload, true
+	}
+	repaired, ok := repairVMessJSON([]byte(payload))
+	if !ok {
+		return "", false
+	}
+	return string(repaired), true
+}
+
+func repairVMessJSON(payload []byte) ([]byte, bool) {
+	marker := firstJSONHashOutsideString(payload)
+	if marker < 0 {
+		return nil, false
+	}
+	prefix := bytes.TrimSpace(payload[:marker])
+	comma := bytes.LastIndexByte(prefix, ',')
+	if comma < 0 {
+		return nil, false
+	}
+	candidate := append([]byte(nil), prefix[:comma]...)
+	candidate = append(candidate, '}')
+	if !json.Valid(candidate) {
+		return nil, false
+	}
+	return candidate, true
+}
+
+func firstJSONHashOutsideString(payload []byte) int {
+	inString, escaped := false, false
+	for index, value := range payload {
+		if inString {
+			if escaped {
+				escaped = false
+			} else if value == 92 {
+				escaped = true
+			} else if value == 34 {
+				inString = false
+			}
+			continue
+		}
+		if value == 34 {
+			inString = true
+		} else if value == 35 {
+			return index
+		}
+	}
+	return -1
 }
 
 func setExtension(n *node.Node, key string, value any) {
