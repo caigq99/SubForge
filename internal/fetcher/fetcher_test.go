@@ -77,6 +77,40 @@ func TestFetchSuccessAndMetadata(t *testing.T) {
 	}
 }
 
+func TestFetchUserAgentDefaultsAndOverrides(t *testing.T) {
+	tests := []struct {
+		name    string
+		options Options
+		want    string
+	}{
+		{name: "default", want: "clash-verge/2.0 SubForge/1.0"},
+		{name: "option override", options: Options{UserAgent: "custom-option"}, want: "custom-option"},
+		{name: "header override", options: Options{Headers: http.Header{"User-Agent": []string{"custom-header"}}}, want: "custom-header"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("User-Agent"); got != test.want {
+					t.Errorf("User-Agent = %q, want %q", got, test.want)
+				}
+				_, _ = w.Write([]byte("ok"))
+			}))
+			defer server.Close()
+			opts := localOptions()
+			opts.Headers = make(http.Header)
+			for key, values := range test.options.Headers {
+				for _, value := range values {
+					opts.Headers.Add(key, value)
+				}
+			}
+			opts.UserAgent = test.options.UserAgent
+			if _, err := New(opts).Fetch(context.Background(), server.URL); err != nil {
+				t.Fatal("Fetch failed")
+			}
+		})
+	}
+}
+
 func TestFetchBodyLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("12345")) }))
 	defer server.Close()

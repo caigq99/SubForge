@@ -66,7 +66,10 @@ func New(options Options) *Fetcher {
 		options.MaxRedirects = 5
 	}
 	if options.UserAgent == "" {
-		options.UserAgent = "SubForge"
+		options.UserAgent = options.Headers.Get("User-Agent")
+		if options.UserAgent == "" {
+			options.UserAgent = "clash-verge/2.0 SubForge/1.0"
+		}
 	}
 	if options.Headers == nil {
 		options.Headers = make(http.Header)
